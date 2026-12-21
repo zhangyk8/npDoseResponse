@@ -12,8 +12,8 @@ LocalPolyReg(
   deriv_ord = 1,
   h = NULL,
   b = NULL,
-  C_h = 7,
-  C_b = 3,
+  C_h = 10,
+  C_b = 15,
   print_bw = TRUE,
   kernT = "epanechnikov",
   kernS = "epanechnikov"
@@ -74,13 +74,13 @@ Y2 <- T2^2 + T2 + 10 * Z2 + rnorm(n, mean = 0, sd = 1)
 X2 <- cbind(T2, S2)
 t_qry2 = seq(min(T2) + 0.01, max(T2) - 0.01, length.out = 100)
 Y_est2 = LocalPolyReg(Y2, X2, x_eval = NULL, degree = 2, deriv_ord = 0,
-                      h = NULL, b = NULL, C_h = 7, C_b = 3, print_bw = TRUE,
+                      h = NULL, b = NULL, C_h = 10, C_b = 15, print_bw = TRUE,
                       kernT = "epanechnikov", kernS = "epanechnikov")
 
 }
 \references{
 Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-\emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+\emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 \url{https://arxiv.org/abs/2405.09003}.
 
 Fan, J. and Gijbels, I. (1996) \emph{Local Polynomial Modelling and its

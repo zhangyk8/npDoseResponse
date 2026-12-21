@@ -12,8 +12,8 @@ DerivEffect(
   kernT_bar = "gaussian",
   h = NULL,
   b = NULL,
-  C_h = 7,
-  C_b = 3,
+  C_h = 10,
+  C_b = 15,
   print_bw = TRUE,
   degree = 2,
   deriv_ord = 1,
@@ -95,7 +95,7 @@ of a dose-response curve via Nadaraya-Watson conditional CDF estimator.
   }
   theta_est2 = DerivEffect(Y2, X2, t_eval = t_qry2, h_bar = NULL,
                            kernT_bar = "gaussian", h = NULL, b = NULL,
-                           C_h = 7, C_b = 3, print_bw = FALSE,
+                           C_h = 10, C_b = 15, print_bw = FALSE,
                            degree = 2, deriv_ord = 1, kernT = "epanechnikov",
                            kernS = "epanechnikov", parallel = FALSE, cores = num_workers)
   plot(t_qry2, theta_est2, type="l", col = "blue", xlab = "t", lwd=5,
@@ -108,7 +108,7 @@ of a dose-response curve via Nadaraya-Watson conditional CDF estimator.
 }
 \references{
 Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-\emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+\emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 \url{https://arxiv.org/abs/2405.09003}.
 
 Hall, P., Wolff, R. C., and Yao, Q. (1999) \emph{Methods for Estimating A

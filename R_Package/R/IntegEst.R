@@ -36,7 +36,7 @@
 #'
 #' @author Yikun Zhang, \email{yikunzhang@@foxmail.com}
 #' @references Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-#' \emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+#' \emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 #' \url{https://arxiv.org/abs/2405.09003}.
 #'
 #' @keywords curve dose-response the of estimator integral
@@ -63,7 +63,7 @@
 #'     num_workers <- parallel::detectCores()
 #'   }
 #'   m_est2 = IntegEst(Y2, X2, t_eval = t_qry2, h_bar = NULL, kernT_bar = "gaussian",
-#'                     h = NULL, b = NULL, C_h = 7, C_b = 3, print_bw = FALSE,
+#'                     h = NULL, b = NULL, C_h = 10, C_b = 15, print_bw = FALSE,
 #'                     degree = 2, deriv_ord = 1, kernT = "epanechnikov",
 #'                     kernS = "epanechnikov", parallel = FALSE, cores = num_workers)
 #'
@@ -78,7 +78,7 @@
 #'
 
 IntegEst <- function(Y, X, t_eval = NULL, h_bar = NULL, kernT_bar = "gaussian",
-                     h = NULL, b = NULL, C_h = 7, C_b = 3, print_bw = TRUE,
+                     h = NULL, b = NULL, C_h = 10, C_b = 15, print_bw = TRUE,
                      degree = 2, deriv_ord = 1, kernT = "epanechnikov",
                      kernS = "epanechnikov", parallel = TRUE, cores = 6) {
   if (is.null(t_eval)) {
@@ -101,11 +101,13 @@ IntegEst <- function(Y, X, t_eval = NULL, h_bar = NULL, kernT_bar = "gaussian",
                            kernS = kernS, parallel = parallel, cores = cores)
 
   T_delta <- T_sort[2:n] - T_sort[1:(n-1)]
+  # Trapezoidal rule on each interval [T_(l), T_(l+1)] between consecutive order statistics
+  theta_mid <- (theta_est[1:(n-1)] + theta_est[2:n]) / 2
 
-  int_mat_up <- matrix(T_delta * (1:(n-1)) * theta_est[1:(n-1)], nrow = n-1, ncol = n)
+  int_mat_up <- matrix(T_delta * (1:(n-1)) * theta_mid, nrow = n-1, ncol = n)
   int_mat_up <- int_mat_up * outer(1:(n-1), 1:n, "<")
 
-  int_mat_down <- matrix(T_delta * (n - 1:(n-1)) * theta_est[2:n], nrow = n-1, ncol = n)
+  int_mat_down <- matrix(T_delta * (n - 1:(n-1)) * theta_mid, nrow = n-1, ncol = n)
   int_mat_down <- int_mat_down * outer(1:(n-1), 1:n, ">=")
 
   m_samp <- mean(Y) + colSums(int_mat_up - int_mat_down) / n

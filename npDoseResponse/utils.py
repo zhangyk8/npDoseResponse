@@ -34,7 +34,13 @@ def RoTBWLocalPoly(Y, X, kernT="epanechnikov", kernS="epanechnikov", C_h=10, C_b
             
         C_h,C_b: float
             The scaling factors for the rule-of-thumb bandwidth parameters. 
-            (Default: C_h=7, C_b=3.)
+            (Default: C_h=10, C_b=15.)
+
+    The bandwidths for the confounding variables are computed on the standardized
+    confounding variables and transformed back to their original units, so that they
+    do not depend on the units of the confounding variables (the formula itself is not
+    equivariant to them; e.g., a covariate measured in persons would otherwise receive
+    a bandwidth of a few persons).
     
     Return
     ----------
@@ -50,7 +56,7 @@ def RoTBWLocalPoly(Y, X, kernT="epanechnikov", kernS="epanechnikov", C_h=10, C_b
     kernT, sigmaK_sq, K_sq = KernelRetrieval(kernT)
     # Apply the rule-of-thumb bandwidth selector in Eq.(A1) of Yang and Tschernig (1999)
     p_coeff = np.polyfit(X[:,0], Y, 4)
-    sec_deriv = 12*p_coeff[0]*X[:,0] + 6*p_coeff[1]*X[:,0] + 2*X[:,0]
+    sec_deriv = 12*p_coeff[0]*X[:,0]**2 + 6*p_coeff[1]*X[:,0] + 2*p_coeff[2]
     C_fun = np.mean(sec_deriv**2)
     T = X[:,0].reshape(-1,1)
     lhs = np.concatenate([np.ones((n,1)), X, T**2, T**3, T**4], axis=1)
@@ -64,21 +70,23 @@ def RoTBWLocalPoly(Y, X, kernT="epanechnikov", kernS="epanechnikov", C_h=10, C_b
     h = ((K_sq*resid)/(4*n*sigmaK_sq*C_fun))**(1/5) * C_h
     
     kernS, sigmaK_sq, K_sq = KernelRetrieval(kernS)
+    # Standardize the confounding variables (b is transformed back at the end)
+    sd_S = np.std(X[:,1:], axis=0)
+    sd_S = np.where(sd_S > 0, sd_S, 1)
+    S_std = X[:,1:] / sd_S
     sec_deriv = np.zeros((n, d))
-    for i in range(1, d+1):
-        # Fit a fourth-order polynomial to each confounding variable
-        p_coeff = np.polyfit(X[:,i], Y, 4)
-        sec_deriv[:,i-1] = 12*p_coeff[0]*X[:,i] + 6*p_coeff[1]*X[:,i] + 2*X[:,i]
+    for i in range(d):
+        # Fit a fourth-order polynomial to each (standardized) confounding variable
+        p_coeff = np.polyfit(S_std[:,i], Y, 4)
+        sec_deriv[:,i] = 12*p_coeff[0]*S_std[:,i]**2 + 6*p_coeff[1]*S_std[:,i] + 2*p_coeff[2]
     C_fun = np.sum(np.diag(np.dot(sec_deriv.T, sec_deriv))/n)
-    lhs = np.concatenate([np.ones((n,1)), X, T**2, T**3, T**4], axis=1)
-    # lhs = np.concatenate([np.ones((n,1)), X[:,1:]], axis=1)
+    lhs = np.concatenate([np.ones((n,1)), T, S_std, T**2, T**3, T**4], axis=1)
     rcond = np.finfo(lhs.dtype).eps * max(*lhs.shape)
     beta = np.linalg.lstsq(lhs, Y, rcond=rcond)[0]
-    resid = np.sum((Y - np.dot(lhs, beta))**2) * (np.max(X[:,1:], axis=0) - np.min(X[:,1:], axis=0)) / (n-5)
+    resid = np.sum((Y - np.dot(lhs, beta))**2) * (np.max(S_std, axis=0) - np.min(S_std, axis=0)) / (n-5)
     sigmaK_sq = sigmaK_sq**2
     K_sq = K_sq**d
-    # b = ((K_sq*d*resid)/(4*n*sigmaK_sq*C_fun))**(1/(d+5)) * C_b
-    b = ((K_sq*d*resid)/(4*sigmaK_sq*C_fun))**(1/(d+5)) * n**(-1/(d+1)) * C_b
+    b = ((K_sq*d*resid)/(4*sigmaK_sq*C_fun))**(1/(d+5)) * n**(-1/(d+1)) * C_b * sd_S
     
     return h, b
 

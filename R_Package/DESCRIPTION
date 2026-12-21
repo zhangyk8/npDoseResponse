@@ -1,7 +1,7 @@
 Package: npDoseResponse
 Type: Package
 Title: Nonparametric Estimation and Inference on Dose-Response Curves
-Version: 0.2
+Version: 1.0
 Authors@R: c(
     person("Yikun", "Zhang", email = "yikunzhang@foxmail.com", role = c("aut", "cre"), comment = c(ORCID = "0000-0003-3905-6346")),
     person("Yen-Chi", "Chen", email = "yenchic@uw.edu", role = "aut", comment = c(ORCID = "0000-0002-4485-306X")))
@@ -16,6 +16,4 @@ RoxygenNote: 7.3.2
 Imports:
     parallel,
     stats
-Suggests:
-    locpol
 Maintainer: Yikun Zhang <yikunzhang@foxmail.com>

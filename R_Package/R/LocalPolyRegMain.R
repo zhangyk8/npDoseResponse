@@ -25,7 +25,7 @@
 #'
 #' @author Yikun Zhang, \email{yikunzhang@@foxmail.com}
 #' @references Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-#' \emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+#' \emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 #' \url{https://arxiv.org/abs/2405.09003}.
 #'
 #' Fan, J. and Gijbels, I. (1996) \emph{Local Polynomial Modelling and its

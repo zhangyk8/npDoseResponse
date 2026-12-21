@@ -3,6 +3,9 @@
 #' This function implements the nonparametric bootstrap inference on the
 #' dose-response curve via our integral estimator.
 #'
+#' @details The bandwidths \code{h}, \code{b}, and \code{h_bar} are selected once on the
+#' original sample (if they are \code{NULL}) and kept fixed for all bootstrap samples.
+#'
 #' @param Y The input n-dimensional outcome variable vector.
 #' @param X The input n*(d+1) matrix. The first column of X stores the
 #' treatment/exposure variables, while the other d columns are confounding variables.
@@ -43,7 +46,7 @@
 #'
 #' @author Yikun Zhang, \email{yikunzhang@@foxmail.com}
 #' @references Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-#' \emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+#' \emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 #' \url{https://arxiv.org/abs/2405.09003}.
 #'
 #' @keywords estimator integral our through curve dose-response the on inference bootstrap
@@ -73,7 +76,7 @@
 #'   # Increase bootstrap times "boot_num" to a larger integer in practice
 #'   m_boot2 = IntegEstBoot(Y2, X2, t_eval = t_qry2, boot_num = 3, alpha=0.95,
 #'                         h_bar = NULL, kernT_bar = "gaussian", h = NULL, b = NULL,
-#'                         C_h = 7, C_b = 3, print_bw = FALSE, degree = 2,
+#'                         C_h = 10, C_b = 15, print_bw = FALSE, degree = 2,
 #'                         deriv_ord = 1, kernT = "epanechnikov", kernS = "epanechnikov",
 #'                         parallel = FALSE, cores = num_workers)
 #' }
@@ -84,7 +87,7 @@
 
 IntegEstBoot <- function(Y, X, t_eval = NULL, boot_num = 500, alpha=0.95,
                          h_bar = NULL, kernT_bar = "gaussian", h = NULL, b = NULL,
-                         C_h = 7, C_b = 3, print_bw = TRUE, degree = 2,
+                         C_h = 10, C_b = 15, print_bw = TRUE, degree = 2,
                          deriv_ord = 1, kernT = "epanechnikov",
                          kernS = "epanechnikov", parallel = TRUE, cores = 4) {
   if (is.null(t_eval)) {
@@ -98,27 +101,40 @@ IntegEstBoot <- function(Y, X, t_eval = NULL, boot_num = 500, alpha=0.95,
     }
   }
 
+  n <- nrow(X)
+
+  # Select the bandwidths once on the original sample and keep them fixed for all
+  # bootstrap samples
+  if (is.null(h) || is.null(b)) {
+    bw_params <- RoTBWLocalPoly(Y, X, kernT = kernT, kernS = kernS, C_h = C_h, C_b = C_b)
+    if (is.null(h)) h <- bw_params$h
+    if (is.null(b)) b <- bw_params$b
+  }
+  if (is.null(h_bar)) {
+    # Silverman's rule of thumb, as in DerivEffect
+    h_bar <- (4 / 3)^(1 / 5) * (n^(-1 / 5)) * sd(X[, 1]) * sqrt((n - 1) / n)
+  }
+
   m_est <- IntegEst(Y, X, t_eval = t_eval, h_bar = h_bar, kernT_bar = kernT_bar,
                     h = h, b = b, C_h = C_h, C_b = C_b, print_bw = print_bw,
                     degree = degree, deriv_ord = deriv_ord, kernT = kernT,
                     kernS = kernS, parallel = parallel, cores = cores)
 
-  n <- nrow(X)
   m_est_boot <- matrix(0, nrow = boot_num, ncol = length(t_eval))
-  b <- 1
-  while (b <= boot_num) {
+  k <- 1
+  while (k <= boot_num) {
     ind <- sample(n, size = n, replace = TRUE)
     X_boot <- X[ind, ]
     Y_boot <- Y[ind]
 
-    m_est_boot[b, ] <- IntegEst(Y_boot, X_boot, t_eval = t_eval, h_bar = h_bar,
+    m_est_boot[k, ] <- IntegEst(Y_boot, X_boot, t_eval = t_eval, h_bar = h_bar,
                                 kernT_bar = kernT_bar, h = h, b = b, C_h = C_h,
-                                C_b = C_b, print_bw = print_bw, degree = degree,
+                                C_b = C_b, print_bw = FALSE, degree = degree,
                                 deriv_ord = deriv_ord, kernT = kernT, kernS = kernS,
                                 parallel = parallel, cores = cores)
 
-    if (sum(is.nan(m_est_boot[b, ])) == 0) {
-      b <- b + 1
+    if (sum(is.nan(m_est_boot[k, ])) == 0) {
+      k <- k + 1
     }
   }
 

@@ -2,15 +2,23 @@
 # -*- coding: utf-8 -*-
 """
 @author: Yikun Zhang
-Last Editing: January 6, 2025
+Last Editing: December 8, 2026
 
 Bootstrap inference on the dose-response curve by our integral estimator and 
 traditional regression adjustment estimator under the single confounder model.
+
+Bandwidths: (h, b) are given by the rule of thumb NPDoseResponse.RoTBWLocalPoly
+(C_h=10, C_b=15; Section 5.1 of the paper) and h_bar by the normal reference rule,
+all computed on the original data and kept fixed for the bootstrap samples, as in
+Theorem 7 of the paper.
 """
 
 import numpy as np
 import pickle
-from NPDoseResponse import DerivEffect, IntegEst, RoTBWLocalPoly, RegAdjust
+# Rule-of-thumb bandwidths (computed on the original data and fixed in the bootstrap)
+from NPDoseResponse import RoTBWLocalPoly
+# Vectorized versions of DerivEffect, IntegEst, and RegAdjust with identical outputs
+from NPDoseResponse_Fast import DerivEffectFast, IntegEstFast, RegAdjustFast
 import sys
 
 job_id = int(sys.argv[1])
@@ -29,25 +37,26 @@ for n in [500, 1000, 2000, 5000]:
 
     # Estimate the dose-response curve and its derivative 
     t_qry1 = np.linspace(min(T1)+0.01, max(T1)-0.01, 200)
-    
-    para = False
+
+    # Rule-of-thumb bandwidths and the normal reference rule on the original data,
+    # kept fixed in the bootstrap (Theorem 7)
+    h_cur1, b_cur1 = RoTBWLocalPoly(Y1, X1, C_h=10, C_b=15)
+    h_bar1 = (4/3)**(1/5)*(n**(-1/5))*np.std(X1[:,0])
 
     if job_id == 1:
-        h_cur1, b_cur1 = RoTBWLocalPoly(Y1, X1, kernT="epanechnikov", kernS="epanechnikov")
-
-        theta_est1 = DerivEffect(Y1, X1, t_eval=t_qry1, h_bar=None, kernT_bar="gaussian", 
+        theta_est1 = DerivEffectFast(Y1, X1, t_eval=t_qry1, h_bar=h_bar1, kernT_bar="gaussian", 
                                  h=h_cur1, b=b_cur1, degree=2, deriv_ord=1, kernT="epanechnikov", 
-                                 kernS="epanechnikov", parallel=para, processes=60)
+                                 kernS="epanechnikov")
 
-        m_est1 = IntegEst(Y1, X1, t_eval=t_qry1, h_bar=None, kernT_bar="gaussian", 
+        m_est1 = IntegEstFast(Y1, X1, t_eval=t_qry1, h_bar=h_bar1, kernT_bar="gaussian", 
                             h=h_cur1, b=b_cur1, degree=2, deriv_ord=1, kernT="epanechnikov", 
-                            kernS="epanechnikov", parallel=para, processes=60)
+                            kernS="epanechnikov")
 
-        Y_RA1 = RegAdjust(Y1, X1, t_eval=t_qry1, degree=2, deriv_ord=0, h=h_cur1, b=b_cur1, 
-                         kernT="epanechnikov", kernS="epanechnikov", parallel=para, processes=60)
+        Y_RA1 = RegAdjustFast(Y1, X1, t_eval=t_qry1, degree=2, deriv_ord=0, h=h_cur1, b=b_cur1, 
+                         kernT="epanechnikov", kernS="epanechnikov")
 
-        Y_RA_deriv1 = RegAdjust(Y1, X1, t_eval=t_qry1, degree=2, deriv_ord=1, h=h_cur1, b=b_cur1,
-                         kernT="epanechnikov", kernS="epanechnikov", parallel=para, processes=60)
+        Y_RA_deriv1 = RegAdjustFast(Y1, X1, t_eval=t_qry1, degree=2, deriv_ord=1, h=h_cur1, b=b_cur1,
+                         kernT="epanechnikov", kernS="epanechnikov")
 
 
     # Bootstrap the original data
@@ -56,22 +65,20 @@ for n in [500, 1000, 2000, 5000]:
     X1_boot = X1[ind,:]
     Y1_boot = Y1[ind]
 
-    h_boot1, b_boot1 = RoTBWLocalPoly(Y1_boot, X1_boot, kernT="epanechnikov", kernS="epanechnikov")
-
     # Estimate the dose-response curve and its derivative on the bootstrapping data
-    theta_est1_boot = DerivEffect(Y1_boot, X1_boot, t_eval=t_qry1, h_bar=None, kernT_bar="gaussian", 
-                                 h=h_boot1, b=b_boot1, degree=2, deriv_ord=1, kernT="epanechnikov", 
-                                 kernS="epanechnikov", parallel=para, processes=60)
+    theta_est1_boot = DerivEffectFast(Y1_boot, X1_boot, t_eval=t_qry1, h_bar=h_bar1, kernT_bar="gaussian", 
+                                 h=h_cur1, b=b_cur1, degree=2, deriv_ord=1, kernT="epanechnikov", 
+                                 kernS="epanechnikov")
 
-    m_est1_boot = IntegEst(Y1_boot, X1_boot, t_eval=t_qry1, h_bar=None, kernT_bar="gaussian", 
-                             h=h_boot1, b=b_boot1, degree=2, deriv_ord=1, kernT="epanechnikov", 
-                             kernS="epanechnikov", parallel=para, processes=60)
+    m_est1_boot = IntegEstFast(Y1_boot, X1_boot, t_eval=t_qry1, h_bar=h_bar1, kernT_bar="gaussian", 
+                             h=h_cur1, b=b_cur1, degree=2, deriv_ord=1, kernT="epanechnikov", 
+                             kernS="epanechnikov")
 
-    Y_RA1_boot = RegAdjust(Y1_boot, X1_boot, t_eval=t_qry1, degree=2, deriv_ord=0, h=h_boot1, b=b_boot1, 
-                     kernT="epanechnikov", kernS="epanechnikov", parallel=para, processes=60)
+    Y_RA1_boot = RegAdjustFast(Y1_boot, X1_boot, t_eval=t_qry1, degree=2, deriv_ord=0, h=h_cur1, b=b_cur1, 
+                     kernT="epanechnikov", kernS="epanechnikov")
 
-    Y_RA_deriv1_boot = RegAdjust(Y1_boot, X1_boot, t_eval=t_qry1, degree=2, deriv_ord=1, h=h_boot1, b=b_boot1,
-                     kernT="epanechnikov", kernS="epanechnikov", parallel=para, processes=60)
+    Y_RA_deriv1_boot = RegAdjustFast(Y1_boot, X1_boot, t_eval=t_qry1, degree=2, deriv_ord=1, h=h_cur1, b=b_cur1,
+                     kernT="epanechnikov", kernS="epanechnikov")
 
     if job_id == 1:
         with open('./Results_New/Single_Conf_Bootstrap_'+str(job_id)+'_new_bw_n'+str(n)+'.dat', "wb") as file:

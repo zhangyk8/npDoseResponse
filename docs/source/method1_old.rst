@@ -135,4 +135,4 @@ for every :math:`t\in \mathcal{T}`, where :math:`\mathcal{T}` is the support of 
 References
 ----------
 
-.. [1] Yikun Zhang, Yen-Chi Chen, Alexander Giessing (2024+). Nonparametric Inference on Dose-Response Curves Without the Positivity Condition. *arXiv:2405.09003*
+.. [1] Yikun Zhang, Yen-Chi Chen, Alexander Giessing (2024+). Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects. *arXiv:2405.09003*

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 @author: Yikun Zhang
-Last Editing: January 6, 2025
+Last Editing: November 28, 2026
 
 Bootstrap inference on the dose-response curve by our integral estimator and 
 traditional regression adjustment estimator under the linear confounding model.
@@ -10,7 +10,9 @@ traditional regression adjustment estimator under the linear confounding model.
 
 import numpy as np
 import pickle
-from NPDoseResponse import DerivEffect, IntegEst, RoTBWLocalPoly, RegAdjust
+from NPDoseResponse import RoTBWLocalPoly
+# Vectorized versions of DerivEffect, IntegEst, and RegAdjust with identical outputs
+from NPDoseResponse_Fast import DerivEffectFast, IntegEstFast, RegAdjustFast
 import sys
 
 job_id = int(sys.argv[1])
@@ -34,16 +36,16 @@ for n in [500, 1000, 2000, 5000]:
     if job_id == 1:
         h_cur3, b_cur3 = RoTBWLocalPoly(Y3, X3, kernT="epanechnikov", kernS="epanechnikov")
 
-        theta_est3 = DerivEffect(Y3, X3, t_eval=t_qry3, h_bar=None, kernT_bar="gaussian", 
+        theta_est3 = DerivEffectFast(Y3, X3, t_eval=t_qry3, h_bar=None, kernT_bar="gaussian", 
                     h=h_cur3, b=b_cur3, degree=2, deriv_ord=1, kernT="epanechnikov", kernS="epanechnikov")
 
-        m_est3 = IntegEst(Y3, X3, t_eval=t_qry3, h_bar=None, kernT_bar="gaussian", 
+        m_est3 = IntegEstFast(Y3, X3, t_eval=t_qry3, h_bar=None, kernT_bar="gaussian", 
                         h=h_cur3, b=b_cur3, degree=2, deriv_ord=1, kernT="epanechnikov", kernS="epanechnikov")
 
-        Y_RA3 = RegAdjust(Y3, X3, t_eval=t_qry3, degree=2, deriv_ord=0, h=h_cur3, b=b_cur3, 
+        Y_RA3 = RegAdjustFast(Y3, X3, t_eval=t_qry3, degree=2, deriv_ord=0, h=h_cur3, b=b_cur3, 
                          kernT="epanechnikov", kernS="epanechnikov")
 
-        Y_RA_deriv3 = RegAdjust(Y3, X3, t_eval=t_qry3, degree=2, deriv_ord=1, h=h_cur3, b=b_cur3,
+        Y_RA_deriv3 = RegAdjustFast(Y3, X3, t_eval=t_qry3, degree=2, deriv_ord=1, h=h_cur3, b=b_cur3,
                          kernT="epanechnikov", kernS="epanechnikov")
 
 
@@ -56,17 +58,17 @@ for n in [500, 1000, 2000, 5000]:
     h_boot3, b_boot3 = RoTBWLocalPoly(Y3_boot, X3_boot, kernT="epanechnikov", kernS="epanechnikov")
 
     # Estimate the dose-response curve and its derivative on the bootstrapping data
-    theta_est3_boot = DerivEffect(Y3_boot, X3_boot, t_eval=t_qry3, h_bar=None, kernT_bar="gaussian", 
+    theta_est3_boot = DerivEffectFast(Y3_boot, X3_boot, t_eval=t_qry3, h_bar=None, kernT_bar="gaussian", 
                                  h=h_boot3, b=b_boot3, degree=2, deriv_ord=1, kernT="epanechnikov", 
                                  kernS="epanechnikov")
 
-    m_est3_boot = IntegEst(Y3_boot, X3_boot, t_eval=t_qry3, h_bar=None, kernT_bar="gaussian", 
+    m_est3_boot = IntegEstFast(Y3_boot, X3_boot, t_eval=t_qry3, h_bar=None, kernT_bar="gaussian", 
                             h=h_boot3, b=b_boot3, degree=2, deriv_ord=1, kernT="epanechnikov", kernS="epanechnikov")
 
-    Y_RA3_boot = RegAdjust(Y3_boot, X3_boot, t_eval=t_qry3, degree=2, deriv_ord=0, h=h_boot3, b=b_boot3, 
+    Y_RA3_boot = RegAdjustFast(Y3_boot, X3_boot, t_eval=t_qry3, degree=2, deriv_ord=0, h=h_boot3, b=b_boot3, 
                      kernT="epanechnikov", kernS="epanechnikov")
 
-    Y_RA_deriv3_boot = RegAdjust(Y3_boot, X3_boot, t_eval=t_qry3, degree=2, deriv_ord=1, h=h_boot3, b=b_boot3,
+    Y_RA_deriv3_boot = RegAdjustFast(Y3_boot, X3_boot, t_eval=t_qry3, degree=2, deriv_ord=1, h=h_boot3, b=b_boot3,
                      kernT="epanechnikov", kernS="epanechnikov")
 
     if job_id == 1:

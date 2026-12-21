@@ -14,8 +14,8 @@ DerivEffectBoot(
   kernT_bar = "gaussian",
   h = NULL,
   b = NULL,
-  C_h = 7,
-  C_b = 3,
+  C_h = 10,
+  C_b = 15,
   print_bw = TRUE,
   degree = 2,
   deriv_ord = 1,
@@ -83,6 +83,10 @@ A list that contains four elements.
 This function implements the nonparametric bootstrap inference on the derivative
 of a dose-response curve via our localized derivative estimator.
 }
+\details{
+The bandwidths \code{h}, \code{b}, and \code{h_bar} are selected once on the
+original sample (if they are \code{NULL}) and kept fixed for all bootstrap samples.
+}
 \examples{
 \donttest{
   set.seed(123)
@@ -107,7 +111,7 @@ of a dose-response curve via our localized derivative estimator.
   # Increase bootstrap times "boot_num" to a larger integer in practice
   theta_boot2 = DerivEffectBoot(Y2, X2, t_eval = t_qry2, boot_num = 3, alpha = 0.95,
                                h_bar = NULL, kernT_bar = "gaussian", h = NULL,
-                               b = NULL, C_h = 7, C_b = 3, print_bw = FALSE,
+                               b = NULL, C_h = 10, C_b = 15, print_bw = FALSE,
                                degree = 2, deriv_ord = 1, kernT = "epanechnikov",
                                kernS = "epanechnikov", parallel = FALSE,
                                cores = num_workers)
@@ -116,7 +120,7 @@ of a dose-response curve via our localized derivative estimator.
 }
 \references{
 Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-\emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+\emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 \url{https://arxiv.org/abs/2405.09003}.
 }
 \author{

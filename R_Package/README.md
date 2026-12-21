@@ -1,4 +1,4 @@
-# ``npDoseResponse``: An R Package for Nonparametric Inference on Dose-Response Curves Without the Positivity Condition
+# ``npDoseResponse``: An R Package for Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects
 
 <!-- badges: start -->
 [![CRAN status](https://www.r-pkg.org/badges/version/npDoseResponse)](https://CRAN.R-project.org/package=npDoseResponse)

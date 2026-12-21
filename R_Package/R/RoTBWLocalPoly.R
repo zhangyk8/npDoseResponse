@@ -11,13 +11,17 @@
 #' kernS = "epanechnikov".)
 #' @param C_h,C_b The scaling factors for the rule-of-thumb bandwidth parameters.
 #'
+#' @details The bandwidths for the confounding variables are computed on the
+#' standardized confounding variables and transformed back to their original units,
+#' so that they do not depend on the units of the confounding variables.
+#'
 #' @return A list that contains two elements.
 #' \item{h}{The rule-of-thumb bandwidth parameter for the treatment/exposure variable.}
 #' \item{b}{The rule-of-thumb bandwidth vector for the confounding variables.}
 #'
 #' @author Yikun Zhang, \email{yikunzhang@@foxmail.com}
 #' @references Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-#' \emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+#' \emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 #' \url{https://arxiv.org/abs/2405.09003}.
 #'
 #' Yang, L. and Tschernig, R. (1999). \emph{Multivariate Bandwidth Selection for
@@ -30,7 +34,7 @@
 #'
 
 RoTBWLocalPoly <- function(Y, X, kernT = "epanechnikov", kernS = "epanechnikov",
-                           C_h = 7, C_b = 3) {
+                           C_h = 10, C_b = 15) {
   n <- nrow(X)
   d <- ncol(X) - 1
 
@@ -40,40 +44,42 @@ RoTBWLocalPoly <- function(Y, X, kernT = "epanechnikov", kernS = "epanechnikov",
   K_sq <- kernel_result$K_sq
 
   p_coeff <- unname(lm(Y ~ poly(X[,1], 4, raw = TRUE))$coefficients)
-  sec_deriv <- 12 * p_coeff[5] * X[,1] + 6 * p_coeff[4] * X[,1] + 2 * X[,1]
+  sec_deriv <- 12 * p_coeff[5] * X[,1]^2 + 6 * p_coeff[4] * X[,1] + 2 * p_coeff[3]
   C_fun <- mean(sec_deriv^2)
 
   T1 <- matrix(X[,1], ncol = 1)
   lhs <- as.matrix(cbind(1, X, T1^2, T1^3, T1^4))
-  rcond <- .Machine$double.eps * max(dim(lhs))
-  beta <- solve(t(lhs) %*% lhs, t(lhs) %*% Y, tol = rcond)
-
-  resid <- sum((Y - lhs %*% beta)^2) * (max(X[,1]) - min(X[,1])) / (n - 5)
+  # Residuals of the least-squares fit via QR (numerically stable)
+  resid <- sum(qr.resid(qr(lhs), Y)^2) * (max(X[,1]) - min(X[,1])) / (n - 5)
   sigmaK_sq <- sigmaK_sq^2
 
-  h <- ((K_sq * resid) / (4 * n * sigmaK_sq * C_fun))^(1/5) * (n^(d / (5 * (d + 5)))) * C_h
+  h <- ((K_sq * resid) / (4 * n * sigmaK_sq * C_fun))^(1/5) * C_h
 
   kernel_result <- KernelRetrieval(kernS)
   kernS <- kernel_result$KernFunc
   sigmaK_sq <- kernel_result$sigmaK_sq
   K_sq <- kernel_result$K_sq
 
+  # Standardize the confounding variables (b is transformed back at the end), so that
+  # b does not depend on their units
+  S_mat <- as.matrix(X[, 2:(d + 1)])
+  sd_S <- apply(S_mat, 2, function(x) sqrt(mean((x - mean(x))^2)))
+  sd_S[sd_S == 0] <- 1
+  S_std <- sweep(S_mat, 2, sd_S, "/")
+
   sec_deriv <- matrix(0, nrow = n, ncol = d)
-  for (i in 2:(d + 1)) {
-    p_coeff <- unname(lm(Y ~ poly(X[,i], 4, raw = TRUE))$coefficients)
-    sec_deriv[,i-1] <- 12 * p_coeff[5] * X[,i] + 6 * p_coeff[4] * X[,i] + 2 * X[,i]
+  for (i in 1:d) {
+    p_coeff <- unname(lm(Y ~ poly(S_std[,i], 4, raw = TRUE))$coefficients)
+    sec_deriv[,i] <- 12 * p_coeff[5] * S_std[,i]^2 + 6 * p_coeff[4] * S_std[,i] + 2 * p_coeff[3]
   }
   C_fun <- sum(diag(t(sec_deriv) %*% sec_deriv)) / n
 
-  lhs <- as.matrix(cbind(1, X, T1^2, T1^3, T1^4))
-  rcond <- .Machine$double.eps
-  beta <- solve(t(lhs) %*% lhs, t(lhs) %*% Y, tol = rcond)
-  S_mat = as.matrix(X[,2:(d+1)])
-  resid <- sum((Y - lhs %*% beta)^2) * (apply(S_mat, 2, max) - apply(S_mat, 2, min)) / (n-5)
+  lhs <- as.matrix(cbind(1, T1, S_std, T1^2, T1^3, T1^4))
+  resid <- sum(qr.resid(qr(lhs), Y)^2) * (apply(S_std, 2, max) - apply(S_std, 2, min)) / (n-5)
 
   sigmaK_sq <- sigmaK_sq^2
   K_sq <- K_sq^d
-  b <- ((K_sq * d * resid) / (4 * n * sigmaK_sq * C_fun))^(1 / (d + 5)) * C_b
+  b <- ((K_sq * d * resid) / (4 * sigmaK_sq * C_fun))^(1 / (d + 5)) * n^(-1 / (d + 1)) * C_b * sd_S
 
   return(list(h = h, b = b))
 }

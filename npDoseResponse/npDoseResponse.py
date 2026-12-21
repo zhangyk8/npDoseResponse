@@ -11,12 +11,13 @@ import numpy as np
 from .rbf import KernelRetrieval
 from multiprocessing import Pool
 from functools import partial
+import math
 from .utils import RoTBWLocalPoly, HatMatrix
 
 #=======================================================================================#
 
-def LocalPolyReg(Y, X, x_eval=None, degree=2, deriv_ord=1, h=None, b=None, C_h=7, 
-                 C_b=3, print_bw=True, kernT="epanechnikov", kernS="epanechnikov", 
+def LocalPolyReg(Y, X, x_eval=None, degree=2, deriv_ord=1, h=None, b=None, C_h=10, 
+                 C_b=15, print_bw=True, kernT="epanechnikov", kernS="epanechnikov", 
                  h_lst=np.linspace(0.5, 15, 30), b_lst=np.linspace(0.2, 6, 30)):
     '''
     (Partial) Local polynomial regression for estimating the conditional mean outcome 
@@ -167,12 +168,12 @@ def LocalPolyRegMain(Y, X, x_eval=None, degree=2, deriv_ord=1, h=None, b=None,
         rhs = weight_sqrt*Y[inds]
         rcond = np.finfo(lhs.dtype).eps * max(*lhs.shape)
         beta = np.linalg.lstsq(lhs, rhs, rcond=rcond)[0]
-        Y_est[i] = np.math.factorial(deriv_ord)*beta[deriv_ord]
+        Y_est[i] = math.factorial(deriv_ord)*beta[deriv_ord]
     return Y_est
 
 
-def LocalPolyReg_Fs(x_eval, Y, X, degree=2, deriv_ord=1, h=None, b=None, C_h=7, 
-                    C_b=3, print_bw=True, kernT="epanechnikov", kernS="epanechnikov", 
+def LocalPolyReg_Fs(x_eval, Y, X, degree=2, deriv_ord=1, h=None, b=None, C_h=10, 
+                    C_b=15, print_bw=True, kernT="epanechnikov", kernS="epanechnikov", 
                     h_lst=np.linspace(0.5, 15, 30), b_lst=np.linspace(0.2, 6, 30)):
     '''
     (Partial) Local polynomial regression for estimating the conditional mean outcome 
@@ -262,7 +263,7 @@ def LocalPolyReg_Fs(x_eval, Y, X, degree=2, deriv_ord=1, h=None, b=None, C_h=7,
 
 
 def DerivEffect(Y, X, t_eval=None, h_bar=None, kernT_bar="gaussian", h=None, b=None, 
-                C_h=7, C_b=3, print_bw=True, degree=2, deriv_ord=1, kernT="epanechnikov", 
+                C_h=10, C_b=15, print_bw=True, degree=2, deriv_ord=1, kernT="epanechnikov", 
                 kernS="epanechnikov", parallel=False, processes=20):
     '''
     Estimating the derivative of the dose-response curve via Nadaraya-Watson 
@@ -362,13 +363,16 @@ def DerivEffect(Y, X, t_eval=None, h_bar=None, kernT_bar="gaussian", h=None, b=N
 
 
 def DerivEffectBoot(Y, X, t_eval=None, boot_num=500, alpha=0.95, h_bar=None, 
-                    kernT_bar="gaussian", h=None, b=None, C_h=7, C_b=3, 
+                    kernT_bar="gaussian", h=None, b=None, C_h=10, C_b=15, 
                     print_bw=True, degree=2, deriv_ord=1, 
                     kernT="epanechnikov", kernS="epanechnikov", 
                     parallel=False, processes=20):
     '''
     Conduct inference on the derivative of the dose-response curve via Nadaraya-Watson 
     conditional CDF estimator and nonparametric bootstrap.
+
+    The bandwidths h, b, and h_bar are selected once on the original sample (if they are
+    not given) and kept fixed for all bootstrap samples.
     
     Parameters
     ----------
@@ -450,24 +454,33 @@ def DerivEffectBoot(Y, X, t_eval=None, boot_num=500, alpha=0.95, h_bar=None,
         
     n = X.shape[0]  ## Number of data points
     
+    # Select the bandwidths once on the original sample and keep them fixed for all
+    # bootstrap samples
+    if (h is None) or (b is None):
+        h_rot, b_rot = RoTBWLocalPoly(Y, X, kernT=kernT, kernS=kernS, C_h=C_h, C_b=C_b)
+        h = h_rot if h is None else h
+        b = b_rot if b is None else b
+    if h_bar is None:
+        # Silverman's rule of thumb, as in DerivEffect
+        h_bar = (4/3)**(1/5)*(n**(-1/5))*np.std(X[:,0])
     theta_est = DerivEffect(Y, X, t_eval=t_eval, h_bar=h_bar, kernT_bar=kernT_bar, 
                             h=h, b=b, C_h=C_h, C_b=C_b, print_bw=print_bw, 
                             degree=degree, deriv_ord=deriv_ord, 
                             kernT=kernT, kernS=kernS, parallel=parallel, processes=processes)
     
     theta_C_boot = np.zeros((boot_num, t_eval.shape[0]))
-    b = 0
-    while b < boot_num:
+    k = 0
+    while k < boot_num:
         ind = np.random.choice(n, size=n, replace=True)
         X_boot = X[ind,:]
         Y_boot = Y[ind]
-        theta_C_boot[b,:] = DerivEffect(Y_boot, X_boot, t_eval=t_eval, h_bar=h_bar, 
+        theta_C_boot[k,:] = DerivEffect(Y_boot, X_boot, t_eval=t_eval, h_bar=h_bar, 
                                    kernT_bar=kernT_bar, h=h, b=b, C_h=C_h, C_b=C_b, 
-                                   print_bw=print_bw, degree=degree, deriv_ord=deriv_ord, 
+                                   print_bw=False, degree=degree, deriv_ord=deriv_ord, 
                                    kernT=kernT, kernS=kernS, parallel=parallel, 
                                    processes=processes)
-        if np.sum(np.isnan(theta_C_boot[b,:])) == 0:
-            b += 1
+        if np.sum(np.isnan(theta_C_boot[k,:])) == 0:
+            k += 1
     
     # Compute the alpha% uniform confidence bands
     theta_boot_sup = np.max(np.abs(theta_C_boot - theta_est), axis=1)
@@ -481,7 +494,7 @@ def DerivEffectBoot(Y, X, t_eval=None, boot_num=500, alpha=0.95, h_bar=None,
 
 
 def IntegEst(Y, X, t_eval=None, h_bar=None, kernT_bar="gaussian", h=None, b=None, 
-             C_h=7, C_b=3, print_bw=True, degree=2, deriv_ord=1, kernT="epanechnikov", 
+             C_h=10, C_b=15, print_bw=True, degree=2, deriv_ord=1, kernT="epanechnikov", 
              kernS="epanechnikov", parallel=False, processes=20):
     '''
     Estimating the dose-response curve via our integral estimator with linear 
@@ -556,11 +569,13 @@ def IntegEst(Y, X, t_eval=None, h_bar=None, kernT_bar="gaussian", h=None, b=None
                             degree=degree, deriv_ord=deriv_ord, kernT=kernT, 
                             kernS=kernS, parallel=parallel, processes=processes)
     T_delta = T_sort[1:] - T_sort[:(n-1)]
+    # Trapezoidal rule on each interval [T_(l), T_(l+1)] between consecutive order statistics
+    theta_mid = (theta_est[:(n-1)] + theta_est[1:])/2
     
-    int_mat_up = np.ones((n,)) * (T_delta*(np.arange(1, n)*theta_est[:(n-1)])).reshape(-1,1)
+    int_mat_up = np.ones((n,)) * (T_delta*(np.arange(1, n)*theta_mid)).reshape(-1,1)
     int_mat_up = int_mat_up * (np.arange(n-1).reshape(-1,1) < np.arange(n))
     
-    int_mat_down = np.ones((n,)) * (T_delta*((n-np.arange(1, n))*theta_est[1:])).reshape(-1,1)
+    int_mat_down = np.ones((n,)) * (T_delta*((n-np.arange(1, n))*theta_mid)).reshape(-1,1)
     int_mat_down = int_mat_down * (np.arange(n-1).reshape(-1,1) >= np.arange(n))
     m_samp = np.mean(Y) + np.sum(int_mat_up - int_mat_down, axis=0)/n
     
@@ -570,12 +585,15 @@ def IntegEst(Y, X, t_eval=None, h_bar=None, kernT_bar="gaussian", h=None, b=None
 
 
 def IntegEstBoot(Y, X, t_eval=None, boot_num=500, alpha=0.95, h_bar=None, 
-                 kernT_bar="gaussian", h=None, b=None, C_h=7, C_b=3, print_bw=True, 
+                 kernT_bar="gaussian", h=None, b=None, C_h=10, C_b=15, print_bw=True, 
                  degree=2, deriv_ord=1, kernT="epanechnikov", kernS="epanechnikov", 
                  parallel=False, processes=20):
     '''
     Conduct inference on the dose-response curve via our integral estimator and
     nonparametric bootstrap.
+
+    The bandwidths h, b, and h_bar are selected once on the original sample (if they are
+    not given) and kept fixed for all bootstrap samples.
     
     Parameters
     ----------
@@ -654,25 +672,34 @@ def IntegEstBoot(Y, X, t_eval=None, boot_num=500, alpha=0.95, h_bar=None,
     if t_eval is None: 
         t_eval = X[:,0].copy()
         
+    n = X.shape[0]  ## Number of data points
+    # Select the bandwidths once on the original sample and keep them fixed for all
+    # bootstrap samples
+    if (h is None) or (b is None):
+        h_rot, b_rot = RoTBWLocalPoly(Y, X, kernT=kernT, kernS=kernS, C_h=C_h, C_b=C_b)
+        h = h_rot if h is None else h
+        b = b_rot if b is None else b
+    if h_bar is None:
+        # Silverman's rule of thumb, as in DerivEffect
+        h_bar = (4/3)**(1/5)*(n**(-1/5))*np.std(X[:,0])
     m_est = IntegEst(Y, X, t_eval=t_eval, h_bar=h_bar, kernT_bar=kernT_bar, 
                      h=h, b=b, C_h=C_h, C_b=C_b, print_bw=print_bw, degree=degree, 
                      deriv_ord=deriv_ord, kernT=kernT, kernS=kernS, parallel=parallel, 
                      processes=processes)
     
-    n = X.shape[0]  ## Number of data points
     m_est_boot = np.zeros((boot_num, t_eval.shape[0]))
-    b = 0
-    while b < boot_num:
+    k = 0
+    while k < boot_num:
         ind = np.random.choice(n, size=n, replace=True)
         X_boot = X[ind,:]
         Y_boot = Y[ind]
-        m_est_boot[b,:] = IntegEst(Y_boot, X_boot, t_eval=t_eval, h_bar=h_bar, 
+        m_est_boot[k,:] = IntegEst(Y_boot, X_boot, t_eval=t_eval, h_bar=h_bar, 
                                    kernT_bar=kernT_bar, h=h, b=b, C_h=C_h, C_b=C_b, 
-                                   print_bw=print_bw, degree=degree, deriv_ord=deriv_ord, 
+                                   print_bw=False, degree=degree, deriv_ord=deriv_ord, 
                                    kernT=kernT, kernS=kernS, parallel=parallel, 
                                    processes=processes)
-        if np.sum(np.isnan(m_est_boot[b,:])) == 0:
-            b += 1
+        if np.sum(np.isnan(m_est_boot[k,:])) == 0:
+            k += 1
             
     # Compute the alpha% uniform confidence bands
     m_boot_sup = np.max(np.abs(m_est_boot - m_est), axis=1)
@@ -725,7 +752,7 @@ def LocalPolyReg1D(Y, X, h=None, x_eval=None, degree=2, deriv_ord=0, kernel="epa
     if h is None:
         # Apply the rule-of-thumb bandwidth selector in Eq.(A1) of Yang and Tschernig (1999)
         p_coeff = np.polyfit(X, Y, 4)
-        sec_deriv = 12*p_coeff[0]*X + 6*p_coeff[1]*X + 2*X
+        sec_deriv = 12*p_coeff[0]*X**2 + 6*p_coeff[1]*X + 2*p_coeff[2]
         C_fun = np.mean(sec_deriv**2)
         lhs = np.concatenate([np.ones((n,1)), X.reshape(-1,1)], axis=1)
         rcond = np.finfo(lhs.dtype).eps * max(*lhs.shape)
@@ -751,12 +778,12 @@ def LocalPolyReg1D(Y, X, h=None, x_eval=None, degree=2, deriv_ord=0, kernel="epa
         rhs = S*Y[inds]
         rcond = np.finfo(lhs.dtype).eps * max(*lhs.shape)
         beta = np.linalg.lstsq(lhs, rhs, rcond=rcond)[0]
-        Y_est[i] = np.math.factorial(deriv_ord)*beta[deriv_ord]
+        Y_est[i] = math.factorial(deriv_ord)*beta[deriv_ord]
     return Y_est
 
 
 
-def RegAdjust(Y, X, t_eval=None, h=None, b=None, C_h=7, C_b=3, print_bw=True, 
+def RegAdjust(Y, X, t_eval=None, h=None, b=None, C_h=10, C_b=15, print_bw=True, 
               degree=2, deriv_ord=0, kernT="epanechnikov", kernS="epanechnikov", 
               parallel=False, processes=20):
     '''

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 # Author: Yikun Zhang
-# Last Editing: Dec 22, 2024
+# Last Editing: Oct 3, 2026
 
 # Description: This script contains the implementations of the regression 
 # adjustment (RA), inverse probability weighting (IPW), and doubly robust (DR) 
@@ -9,10 +9,11 @@
 
 import numpy as np
 from .rbf import KernelRetrieval
-from .utils import CondDenEst, CondDenEstKDE
+from .utils1 import fresh_model, CondDenEst, CondDenEstKDE
 from sklearn.model_selection import KFold
 
 #=======================================================================================#
+
 
 def RegAdjustDR(Y, X, t_eval, mu, L=1, multi_boot=False, B=1000):
     '''
@@ -54,41 +55,35 @@ def RegAdjustDR(Y, X, t_eval, mu, L=1, multi_boot=False, B=1000):
         mu_boot: (B,m)-array
             The estimated dose-response curves on bootstrapping data evaluated
             at points "t_eval". (Only return this quantity when "multi_boot=True".)
+
+    Nonfinite predictions are excluded at each dose, including in multiplier
+    replicates. A dose with no finite predictions returns NaN.
     '''
-    n = X.shape[0]  ## Number of data points
+    n = len(Y)
+    indices = np.arange(n)
     if L <= 1:
-        # No cross-fittings: fit the regression model on the entire data
-        mu_hat = mu.fit(X, Y)
-        mu_est = np.zeros((n, t_eval.shape[0]))
-        for i in range(t_eval.shape[0]):
-            # Define the data matrix for evaluating the fitted regression model
-            X_eval = np.column_stack([t_eval[i]*np.ones(n), X[:,1:]])
-            mu_est[:,i] = mu_hat.predict(X_eval)
+        split = [(indices, indices)]
     else:
-        # Conduct L-fold cross-fittings: fit the regression model on the training fold data
-        # and evaluate it on the test fold data
-        kf = KFold(n_splits=L, shuffle=True, random_state=0)
-        mu_est = np.zeros((n, t_eval.shape[0]))
-        for tr_ind, te_ind in kf.split(X):
-            X_tr = X[tr_ind,:]
-            Y_tr = Y[tr_ind]
-            X_te = X[te_ind,:]
-            
-            mu_hat = mu.fit(X_tr, Y_tr)
-            for i in range(t_eval.shape[0]):
-                X_eval_te = np.column_stack([t_eval[i]*np.ones(X_te.shape[0]), X_te[:,1:]])
-                mu_est[te_ind,i] = mu_hat.predict(X_eval_te)
-    
+        split = list(KFold(n_splits=L, shuffle=True, random_state=0).split(X))
+    mu_hat = np.zeros((n, len(t_eval)))
+    for tr_ind, te_ind in split:
+        mu_fit = fresh_model(mu).fit(X[tr_ind], Y[tr_ind])
+        for i, t in enumerate(t_eval):
+            X_eval = np.column_stack([np.full(len(te_ind), t), X[te_ind, 1:]])
+            mu_hat[te_ind, i] = mu_fit.predict(X_eval)
+    # Average over finite predictions separately at each dose.
+    valid = np.isfinite(mu_hat)
+    n_valid = valid.sum(axis=0).astype(float)
+    n_valid[n_valid == 0] = np.nan
+    mu_hat = np.where(valid, mu_hat, 0.)
+    m_est = mu_hat.sum(axis=0) / n_valid
     if multi_boot:
-        mu_boot = np.zeros((B, t_eval.shape[0]))
+        mu_boot = np.zeros((B, len(t_eval)))
         for b in range(B):
-            Z = np.random.randn(n, t_eval.shape[0]) + 1
-            mu_boot[b,:] = np.mean(Z * mu_est, axis=0)
-        m_est = np.mean(mu_est, axis=0)
+            Z = np.random.randn(n, len(t_eval)) + 1
+            mu_boot[b] = (Z * mu_hat).sum(axis=0) / n_valid
         return m_est, mu_boot
-    else:
-        m_est = np.mean(mu_est, axis=0)
-        return m_est
+    return m_est
 
 
 def IPWDR(Y, X, t_eval, condTS_type, condTS_mod, L, h, kern="epanechnikov", 
@@ -147,72 +142,56 @@ def IPWDR(Y, X, t_eval, condTS_type, condTS_mod, L, h, kern="epanechnikov",
         cond_est_full: (n,)-array
             The estimated conditional density function of T given S evaluated at
             the n observed data points.
+
+    Nonfinite observation contributions are excluded separately at each dose.
+    Numerator and normalization use the same retained observations.
+    Self-normalized estimates (and their standard errors) are NaN at doses
+    with an invalid normalization denominator; other doses are still evaluated.
     '''
-    
-    kern_type = kern
-    kern, sigmaK_sq, K_sq = KernelRetrieval(kern_type)
-    n = X.shape[0]  ## Number of data points
+    if not np.isfinite(h) or h <= 0:
+        raise ValueError('h must be finite and positive')
+    if not np.isfinite(tau) or tau < 0:
+        raise ValueError('The density floor tau must be finite and nonnegative')
+    n = len(Y)
+    indices = np.arange(n)
     if L <= 1:
-        # No cross-fittings: fit the conditional density model on the entire data
-        if condTS_type == 'true':
-            condTS_est = condTS_mod
-        elif condTS_type == 'kde':
-            condTS_est = CondDenEstKDE(X[:,0], X[:,1:], reg_mod=condTS_mod, y_eval=X[:,0], 
-                                       x_eval=X[:,1:], kern=kern_type, b=b)
-        else:
-            condTS_est = CondDenEst(X[:,0], X[:,1:], reg_mod=condTS_mod, y_eval=X[:,0], 
-                                    x_eval=X[:,1:], kern='gaussian', b=b)
-        condTS_est[condTS_est < tau] = tau
-        
-        m_hat = np.zeros((n, t_eval.shape[0]))
-        norm_w = np.zeros((t_eval.shape[0],))
-        for i in range(t_eval.shape[0]):
-            # Self-normalizing weights
-            norm_w[i] = np.sum(kern((t_eval[i] - X[:,0])/h) / condTS_est) / h
-            m_hat[:,i] = kern((t_eval[i] - X[:,0])/h) * Y / (h * condTS_est)
-
-        if self_norm:
-            # Self-normalized IPW estimator
-            m_hat = m_hat / norm_w
-            m_est = np.sum(m_hat, axis=0, where=~np.isnan(m_hat))
-        else:
-            m_est = np.mean(m_hat, axis=0, where=~np.isnan(m_hat))
-        cond_est_full = condTS_est.copy()
+        split = [(indices, indices)]
     else:
-        # Conduct L-fold cross-fittings: fit the conditional density model on the training fold 
-        # data and evaluate it on the test fold data
-        kf = KFold(n_splits=L, shuffle=True, random_state=0)
-        m_hat = np.zeros((n, t_eval.shape[0]))
-        norm_w = np.zeros((t_eval.shape[0],))
-        cond_est_full = np.zeros((n,))
-        for tr_ind, te_ind in kf.split(X):
-            X_tr = X[tr_ind,:]
-            X_te = X[te_ind,:]
-            Y_te = Y[te_ind]
-            
-            if condTS_type == 'true':
-                condTS_est = condTS_mod[te_ind]
-            elif condTS_type == 'kde':
-                condTS_est = CondDenEstKDE(X_tr[:,0], X_tr[:,1:], reg_mod=condTS_mod, 
-                                           y_eval=X_te[:,0], x_eval=X_te[:,1:], kern=kern_type, b=b)
-            else:
-                condTS_est = CondDenEst(X_tr[:,0], X_tr[:,1:], reg_mod=condTS_mod, 
-                                        y_eval=X_te[:,0], x_eval=X_te[:,1:], kern='gaussian', b=b)
-            condTS_est[condTS_est < tau] = tau
-            cond_est_full[te_ind] = condTS_est
-            for i in range(t_eval.shape[0]):
-                # Self-normalizing weights
-                w = np.sum(kern((t_eval[i] - X[te_ind,0])/h) / condTS_est) / h
-                norm_w[i] = norm_w[i] + w
-                m_hat[te_ind,i] = kern((t_eval[i] - X[te_ind,0])/h) * Y_te / (h * condTS_est)
-
-        if self_norm:
-            norm_w[norm_w == 0] = 1
-            m_est = np.sum(m_hat, axis=0, where=~np.isnan(m_hat)) / norm_w
+        split = list(KFold(n_splits=L, shuffle=True, random_state=0).split(X))
+    # Estimate f(T_i|S_i) on held-out observations, using training data only.
+    cond_est_full = np.zeros(n)
+    for tr_ind, te_ind in split:
+        if condTS_type == 'true':
+            condTS_est = np.array(np.asarray(condTS_mod)[te_ind], dtype=float, copy=True)
+        elif condTS_type == 'kde':
+            condTS_est = CondDenEstKDE(X[tr_ind, 0], X[tr_ind, 1:],
+                reg_mod=fresh_model(condTS_mod), y_eval=X[te_ind, 0],
+                x_eval=X[te_ind, 1:], kern=kern, b=b)
         else:
-            m_est = np.mean(m_hat, axis=0, where=~np.isnan(m_hat))
-    return m_est, cond_est_full
-
+            condTS_est = CondDenEst(X[tr_ind, 0], X[tr_ind, 1:],
+                reg_mod=fresh_model(condTS_mod), y_eval=X[te_ind, 0],
+                x_eval=X[te_ind, 1:], kern='gaussian', b=b)
+        condTS_est = np.maximum(condTS_est, tau)
+        if (condTS_est.shape != (len(te_ind),) or np.any(~np.isfinite(condTS_est))
+                or np.any(condTS_est <= 0)):
+            raise ValueError('Conditional densities must be finite and positive after flooring')
+        cond_est_full[te_ind] = condTS_est
+    kernel, sigmaK_sq, _ = KernelRetrieval(kern)
+    weight = kernel((np.asarray(t_eval)[None, :] - X[:, :1])/h) / (h * cond_est_full[:, None])
+    with np.errstate(invalid='ignore'):
+        IPW_hat = weight * Y[:, None]
+    # Exclude invalid contributions from both sums, across all held-out folds.
+    valid = np.isfinite(weight) & np.isfinite(Y[:, None]) & np.isfinite(IPW_hat)
+    n_valid = valid.sum(axis=0).astype(float)
+    n_valid[n_valid == 0] = np.nan
+    weight = np.where(valid, weight, 0.)
+    IPW_hat = np.where(valid, IPW_hat, 0.)
+    norm_w = weight.sum(axis=0) / n_valid
+    if self_norm:
+        # An undefined ratio at one dose should not stop the entire grid.
+        norm_w[(~np.isfinite(norm_w)) | (norm_w <= 0)] = np.nan
+        IPW_hat = IPW_hat / norm_w
+    return IPW_hat.sum(axis=0) / n_valid, cond_est_full
 
 
 def DRDR(Y, X, t_eval, mu, condTS_type, condTS_mod, L, h, kern="epanechnikov", 
@@ -272,90 +251,72 @@ def DRDR(Y, X, t_eval, mu, condTS_type, condTS_mod, L, h, kern="epanechnikov",
         sd_est: (m,)-array
             The estimated asymptotic stdndard deviation of the DR estimator 
             evaluated at points "t_eval".
+
+    Nonfinite observation contributions are excluded separately at each dose.
+    DR terms and standard errors use the same retained observations.
+    Self-normalized estimates (and their standard errors) are NaN at doses
+    with an invalid normalization denominator; other doses are still evaluated.
     '''
-    
-    kern_type = kern
-    kern, sigmaK_sq, K_sq = KernelRetrieval(kern)
-    n = X.shape[0]  ## Number of data points
+    if not np.isfinite(h) or h <= 0:
+        raise ValueError('h must be finite and positive')
+    if not np.isfinite(tau) or tau < 0:
+        raise ValueError('The density floor tau must be finite and nonnegative')
+    n = len(Y)
+    indices = np.arange(n)
     if L <= 1:
-        # No cross-fittings: fit the conditional density model and the regression model on the entire data
-        if condTS_type == 'true':
-            condTS_est = condTS_mod
-        elif condTS_type == 'kde':
-            condTS_est = CondDenEstKDE(X[:,0], X[:,1:], reg_mod=condTS_mod, 
-                                       y_eval=X[:,0], x_eval=X[:,1:], kern=kern_type, b=b)
-        else:
-            condTS_est = CondDenEst(X[:,0], X[:,1:], reg_mod=condTS_mod, y_eval=X[:,0], 
-                                    x_eval=X[:,1:], kern='gaussian', b=b)
-        condTS_est[condTS_est < tau] = tau
-        mu_fit = mu.fit(X, Y)
-        mu_hat = np.zeros((n, t_eval.shape[0]))
-        IPW_hat = np.zeros((n, t_eval.shape[0]))
-        norm_w = np.zeros((t_eval.shape[0],))
-        for i in range(t_eval.shape[0]):
-            # Define the data matrix for evaluating the fitted regression model
-            X_eval = np.column_stack([t_eval[i]*np.ones(n), X[:,1:]])
-            mu_hat[:,i] = mu_fit.predict(X_eval)
-            IPW_hat[:,i] = kern((t_eval[i] - X[:,0])/h) * (Y - mu_hat[:,i]) / (h * condTS_est)
-            # Self-normalizing weights
-            norm_w[i] = np.sum(kern((t_eval[i] - X[:,0])/h) / condTS_est) / (n * h)
-            
-        if self_norm:
-            IPW_hat = IPW_hat / norm_w
-        # Add up the IPW and RA components
-        m_hat = IPW_hat + mu_hat
-        m_est = np.mean(m_hat, axis=0, where=~np.isnan(m_hat))
-        
-        # Estimate the variance of m(t) using the square of the influence function
-        var_est = np.zeros((n, t_eval.shape[0]))
-        for i in range(t_eval.shape[0]):
-            var_est[:,i] = (IPW_hat[:,i] + (mu_hat[:,i] - m_est[i]))**2 * h
-        sd_est = np.sqrt(np.mean(var_est, axis=0)/(n*h))
+        split = [(indices, indices)]
     else:
-        # Conduct L-fold cross-fittings: fit the reciprocal of the conditional model 
-        # and the regression model on the training fold data and evaluate it on the test fold data
-        kf = KFold(n_splits=L, shuffle=True, random_state=0)
-        mu_hat = np.zeros((n, t_eval.shape[0]))
-        IPW_hat = np.zeros((n, t_eval.shape[0]))
-        norm_w = np.zeros((t_eval.shape[0],))
-        cond_est_full = np.zeros((n,))
-        for tr_ind, te_ind in kf.split(X):
-            X_tr = X[tr_ind,:]
-            Y_tr = Y[tr_ind]
-            X_te = X[te_ind,:]
-            Y_te = Y[te_ind]
-            
-            if condTS_type == 'true':
-                condTS_est = condTS_mod[te_ind]
-            elif condTS_type == 'kde':
-                condTS_est = CondDenEstKDE(X_tr[:,0], X_tr[:,1:], reg_mod=condTS_mod, 
-                                           y_eval=X_te[:,0], x_eval=X_te[:,1:], kern=kern_type, b=b)
-            else:
-                condTS_est = CondDenEst(X_tr[:,0], X_tr[:,1:], reg_mod=condTS_mod, 
-                                        y_eval=X_te[:,0], x_eval=X_te[:,1:], kern='gaussian', b=b)
-            condTS_est[condTS_est < tau] = tau
-            cond_est_full[te_ind] = condTS_est
-            mu_fit = mu.fit(X_tr, Y_tr)
-            for i in range(t_eval.shape[0]):
-                X_eval_te = np.column_stack([t_eval[i]*np.ones(X_te.shape[0]), X_te[:,1:]])
-                mu_hat[te_ind,i] = mu_fit.predict(X_eval_te)
-                IPW_hat[te_ind,i] = kern((t_eval[i] - X[te_ind,0])/h) * (Y_te - mu_hat[te_ind,i]) / (h * condTS_est)
-                
-                # Self-normalizing weights
-                w = np.sum(kern((t_eval[i] - X[te_ind,0])/h) / condTS_est) / (n * h)
-                norm_w[i] = norm_w[i] + w
-        
-        if self_norm:
-            IPW_hat = IPW_hat / norm_w
-        # Add up the IPW and RA components
-        m_hat = IPW_hat + mu_hat
-        m_est = np.mean(m_hat, axis=0, where=~np.isnan(m_hat))
-        
-        # Estimate the variance of m(t) using the square of the influence function
-        var_est = np.zeros((n, t_eval.shape[0]))
-        for i in range(t_eval.shape[0]):
-            var_est[:,i] = (IPW_hat[:,i] + (mu_hat[:,i] - m_est[i]))**2 * h
-        sd_est = np.sqrt(np.mean(var_est, axis=0)/(n*h))
+        split = list(KFold(n_splits=L, shuffle=True, random_state=0).split(X))
+    # Estimate f(T_i|S_i) on held-out observations, using training data only.
+    cond_est_full = np.zeros(n)
+    for tr_ind, te_ind in split:
+        if condTS_type == 'true':
+            condTS_est = np.array(np.asarray(condTS_mod)[te_ind], dtype=float, copy=True)
+        elif condTS_type == 'kde':
+            condTS_est = CondDenEstKDE(X[tr_ind, 0], X[tr_ind, 1:],
+                reg_mod=fresh_model(condTS_mod), y_eval=X[te_ind, 0],
+                x_eval=X[te_ind, 1:], kern=kern, b=b)
+        else:
+            condTS_est = CondDenEst(X[tr_ind, 0], X[tr_ind, 1:],
+                reg_mod=fresh_model(condTS_mod), y_eval=X[te_ind, 0],
+                x_eval=X[te_ind, 1:], kern='gaussian', b=b)
+        condTS_est = np.maximum(condTS_est, tau)
+        if (condTS_est.shape != (len(te_ind),) or np.any(~np.isfinite(condTS_est))
+                or np.any(condTS_est <= 0)):
+            raise ValueError('Conditional densities must be finite and positive after flooring')
+        cond_est_full[te_ind] = condTS_est
+    kernel, sigmaK_sq, _ = KernelRetrieval(kern)
+    weight = kernel((np.asarray(t_eval)[None, :] - X[:, :1])/h) / (h * cond_est_full[:, None])
+    mu_hat = np.zeros((n, len(t_eval)))
+    for tr_ind, te_ind in split:
+        mu_fit = fresh_model(mu).fit(X[tr_ind], Y[tr_ind])
+        for i, t in enumerate(t_eval):
+            X_eval = np.column_stack([np.full(len(te_ind), t), X[te_ind, 1:]])
+            mu_hat[te_ind, i] = mu_fit.predict(X_eval)
+    with np.errstate(invalid='ignore'):
+        IPW_hat = weight * (Y[:, None] - mu_hat)
+    # Use the same retained observations for correction, augmentation, and SE.
+    valid = (np.isfinite(mu_hat) & np.isfinite(weight)
+             & np.isfinite(Y[:, None]) & np.isfinite(IPW_hat))
+    n_valid = valid.sum(axis=0).astype(float)
+    n_valid[n_valid == 0] = np.nan
+    weight = np.where(valid, weight, 0.)
+    IPW_hat = np.where(valid, IPW_hat, 0.)
+    mu_hat = np.where(valid, mu_hat, 0.)
+    norm_w = weight.sum(axis=0) / n_valid
+    if self_norm:
+        # An undefined ratio at one dose should not stop the entire grid.
+        norm_w[(~np.isfinite(norm_w)) | (norm_w <= 0)] = np.nan
+        IPW_hat = IPW_hat / norm_w
+    m_hat = IPW_hat + mu_hat
+    m_est = m_hat.sum(axis=0) / n_valid
+    # Linearize the ratio to include the empirical normalization denominator.
+    centered = m_hat - m_est
+    if self_norm:
+        centered -= (IPW_hat.sum(axis=0)/n_valid) * (weight/norm_w - 1)
+    centered = np.where(valid, centered, 0.)
+    var_est = centered**2 * h
+    sd_est = np.sqrt(var_est.sum(axis=0)/(n_valid**2*h))
     return m_est, sd_est
 
 
@@ -451,4 +412,3 @@ def DRCurve(Y, X, t_eval=None, est="RA", mu=None, condTS_type=None, condTS_mod=N
         m_est = DRDR(Y, X, t_eval, mu, condTS_type, condTS_mod, L, h, kern, tau, h_cond, self_norm)
     
     return m_est
-

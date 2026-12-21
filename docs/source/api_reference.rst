@@ -29,3 +29,7 @@ Utility Functions
 .. automodule:: npDoseResponse.utils
     :members:
     :show-inheritance:
+
+.. automodule:: npDoseResponse.utils1
+    :members:
+    :show-inheritance:

@@ -10,6 +10,10 @@
 #SBATCH --mail-user=yikun@uw.edu  # Email to which notifications will be sent
 
 module load Python
+# Use one thread per task for NumPy/BLAS to avoid oversubscribing the allocated CPU
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
 source ../yikun_venv/bin/activate
 i=${SLURM_ARRAY_TASK_ID}
 python ./PM25_App_Full.py ${i}

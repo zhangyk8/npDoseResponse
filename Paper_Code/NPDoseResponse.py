@@ -126,7 +126,13 @@ def RoTBWLocalPoly(Y, X, kernT="epanechnikov", kernS="epanechnikov", C_h=10, C_b
             
         C_h,C_b: float
             The scaling factors for the rule-of-thumb bandwidth parameters. 
-            (Default: C_h=7, C_b=3.)
+            (Default: C_h=10, C_b=15.)
+
+    The bandwidths for the confounding variables are computed on the standardized
+    confounding variables and transformed back to their original units, so that they
+    do not depend on the units of the confounding variables (the formula itself is not
+    equivariant to them; e.g., a covariate measured in persons would otherwise receive
+    a bandwidth of a few persons).
     
     Return
     ----------
@@ -142,7 +148,7 @@ def RoTBWLocalPoly(Y, X, kernT="epanechnikov", kernS="epanechnikov", C_h=10, C_b
     kernT, sigmaK_sq, K_sq = KernelRetrieval(kernT)
     # Apply the rule-of-thumb bandwidth selector in Eq.(A1) of Yang and Tschernig (1999)
     p_coeff = np.polyfit(X[:,0], Y, 4)
-    sec_deriv = 12*p_coeff[0]*X[:,0] + 6*p_coeff[1]*X[:,0] + 2*X[:,0]
+    sec_deriv = 12*p_coeff[0]*X[:,0]**2 + 6*p_coeff[1]*X[:,0] + 2*p_coeff[2]
     C_fun = np.mean(sec_deriv**2)
     T = X[:,0].reshape(-1,1)
     lhs = np.concatenate([np.ones((n,1)), X, T**2, T**3, T**4], axis=1)
@@ -156,21 +162,23 @@ def RoTBWLocalPoly(Y, X, kernT="epanechnikov", kernS="epanechnikov", C_h=10, C_b
     h = ((K_sq*resid)/(4*n*sigmaK_sq*C_fun))**(1/5) * C_h
     
     kernS, sigmaK_sq, K_sq = KernelRetrieval(kernS)
+    # Standardize the confounding variables (b is transformed back at the end)
+    sd_S = np.std(X[:,1:], axis=0)
+    sd_S = np.where(sd_S > 0, sd_S, 1)
+    S_std = X[:,1:] / sd_S
     sec_deriv = np.zeros((n, d))
-    for i in range(1, d+1):
-        # Fit a fourth-order polynomial to each confounding variable
-        p_coeff = np.polyfit(X[:,i], Y, 4)
-        sec_deriv[:,i-1] = 12*p_coeff[0]*X[:,i] + 6*p_coeff[1]*X[:,i] + 2*X[:,i]
+    for i in range(d):
+        # Fit a fourth-order polynomial to each (standardized) confounding variable
+        p_coeff = np.polyfit(S_std[:,i], Y, 4)
+        sec_deriv[:,i] = 12*p_coeff[0]*S_std[:,i]**2 + 6*p_coeff[1]*S_std[:,i] + 2*p_coeff[2]
     C_fun = np.sum(np.diag(np.dot(sec_deriv.T, sec_deriv))/n)
-    lhs = np.concatenate([np.ones((n,1)), X, T**2, T**3, T**4], axis=1)
-    # lhs = np.concatenate([np.ones((n,1)), X[:,1:]], axis=1)
+    lhs = np.concatenate([np.ones((n,1)), T, S_std, T**2, T**3, T**4], axis=1)
     rcond = np.finfo(lhs.dtype).eps * max(*lhs.shape)
     beta = np.linalg.lstsq(lhs, Y, rcond=rcond)[0]
-    resid = np.sum((Y - np.dot(lhs, beta))**2) * (np.max(X[:,1:], axis=0) - np.min(X[:,1:], axis=0)) / (n-5)
+    resid = np.sum((Y - np.dot(lhs, beta))**2) * (np.max(S_std, axis=0) - np.min(S_std, axis=0)) / (n-5)
     sigmaK_sq = sigmaK_sq**2
     K_sq = K_sq**d
-    # b = ((K_sq*d*resid)/(4*n*sigmaK_sq*C_fun))**(1/(d+5)) * C_b
-    b = ((K_sq*d*resid)/(4*sigmaK_sq*C_fun))**(1/(d+5)) * n**(-1/(d+1)) * C_b
+    b = ((K_sq*d*resid)/(4*sigmaK_sq*C_fun))**(1/(d+5)) * n**(-1/(d+1)) * C_b * sd_S
     
     return h, b
 
@@ -558,20 +566,29 @@ def DerivEffectBoot(Y, X, t_eval=None, h_bar=None, kernT_bar="gaussian", h=None,
         t_eval = X[:,0].copy()
         
     n = X.shape[0]  ## Number of data points
+    # Select the bandwidths once on the original sample and keep them fixed for all
+    # bootstrap samples
+    if (h is None) or (b is None):
+        h_rot, b_rot = RoTBWLocalPoly(Y, X, kernT=kernT, kernS=kernS, C_h=C_h, C_b=C_b)
+        h = h_rot if h is None else h
+        b = b_rot if b is None else b
+    if h_bar is None:
+        # Silverman's rule of thumb, as in DerivEffect
+        h_bar = (4/3)**(1/5)*(n**(-1/5))*np.std(X[:,0])
     
     theta_C_boot = np.zeros((boot_num, t_eval.shape[0]))
-    b = 0
-    while b < boot_num:
+    k = 0
+    while k < boot_num:
         ind = np.random.choice(n, size=n, replace=True)
         X_boot = X[ind,:]
         Y_boot = Y[ind]
-        theta_C_boot[b,:] = DerivEffect(Y_boot, X_boot, t_eval=t_eval, h_bar=h_bar, 
+        theta_C_boot[k,:] = DerivEffect(Y_boot, X_boot, t_eval=t_eval, h_bar=h_bar, 
                                    kernT_bar=kernT_bar, h=h, b=b, C_h=C_h, C_b=C_b, 
-                                   print_bw=print_bw, degree=degree, deriv_ord=deriv_ord, 
+                                   print_bw=False, degree=degree, deriv_ord=deriv_ord, 
                                    kernT=kernT, kernS=kernS, parallel=parallel, 
                                    processes=processes)
-        if np.sum(np.isnan(theta_C_boot[b,:])) == 0:
-            b += 1
+        if np.sum(np.isnan(theta_C_boot[k,:])) == 0:
+            k += 1
         
     return theta_C_boot
 
@@ -652,11 +669,13 @@ def IntegEst(Y, X, t_eval=None, h_bar=None, kernT_bar="gaussian", h=None, b=None
                             degree=degree, deriv_ord=deriv_ord, kernT=kernT, 
                             kernS=kernS, parallel=parallel, processes=processes)
     T_delta = T_sort[1:] - T_sort[:(n-1)]
+    # Trapezoidal rule on each interval [T_(l), T_(l+1)] between consecutive order statistics
+    theta_mid = (theta_est[:(n-1)] + theta_est[1:])/2
     
-    int_mat_up = np.ones((n,)) * (T_delta*(np.arange(1, n)*theta_est[:(n-1)])).reshape(-1,1)
+    int_mat_up = np.ones((n,)) * (T_delta*(np.arange(1, n)*theta_mid)).reshape(-1,1)
     int_mat_up = int_mat_up * (np.arange(n-1).reshape(-1,1) < np.arange(n))
     
-    int_mat_down = np.ones((n,)) * (T_delta*((n-np.arange(1, n))*theta_est[1:])).reshape(-1,1)
+    int_mat_down = np.ones((n,)) * (T_delta*((n-np.arange(1, n))*theta_mid)).reshape(-1,1)
     int_mat_down = int_mat_down * (np.arange(n-1).reshape(-1,1) >= np.arange(n))
     m_samp = np.mean(Y) + np.sum(int_mat_up - int_mat_down, axis=0)/n
     
@@ -737,19 +756,28 @@ def IntegEstBoot(Y, X, t_eval=None, h_bar=None, kernT_bar="gaussian", h=None, b=
         t_eval = X[:,0].copy()
     
     n = X.shape[0]  ## Number of data points
+    # Select the bandwidths once on the original sample and keep them fixed for all
+    # bootstrap samples
+    if (h is None) or (b is None):
+        h_rot, b_rot = RoTBWLocalPoly(Y, X, kernT=kernT, kernS=kernS, C_h=C_h, C_b=C_b)
+        h = h_rot if h is None else h
+        b = b_rot if b is None else b
+    if h_bar is None:
+        # Silverman's rule of thumb, as in DerivEffect
+        h_bar = (4/3)**(1/5)*(n**(-1/5))*np.std(X[:,0])
     m_est_boot = np.zeros((boot_num, t_eval.shape[0]))
-    b = 0
-    while b < boot_num:
+    k = 0
+    while k < boot_num:
         ind = np.random.choice(n, size=n, replace=True)
         X_boot = X[ind,:]
         Y_boot = Y[ind]
-        m_est_boot[b,:] = IntegEst(Y_boot, X_boot, t_eval=t_eval, h_bar=h_bar, 
+        m_est_boot[k,:] = IntegEst(Y_boot, X_boot, t_eval=t_eval, h_bar=h_bar, 
                                    kernT_bar=kernT_bar, h=h, b=b, C_h=C_h, C_b=C_b, 
-                                   print_bw=print_bw, degree=degree, deriv_ord=deriv_ord, 
+                                   print_bw=False, degree=degree, deriv_ord=deriv_ord, 
                                    kernT=kernT, kernS=kernS, parallel=parallel, 
                                    processes=processes)
-        if np.sum(np.isnan(m_est_boot[b,:])) == 0:
-            b += 1
+        if np.sum(np.isnan(m_est_boot[k,:])) == 0:
+            k += 1
     return m_est_boot
 
 
@@ -788,7 +816,7 @@ def LocalPolyReg1D(Y, X, h=None, x_eval=None, degree=3, deriv_ord=0, kernel="epa
     if h is None:
         # Apply the rule-of-thumb bandwidth selector in Eq.(A1) of Yang and Tschernig (1999)
         p_coeff = np.polyfit(X, Y, 4)
-        sec_deriv = 12*p_coeff[0]*X + 6*p_coeff[1]*X + 2*X
+        sec_deriv = 12*p_coeff[0]*X**2 + 6*p_coeff[1]*X + 2*p_coeff[2]
         C_fun = np.mean(sec_deriv**2)
         lhs = np.concatenate([np.ones((n,1)), X.reshape(-1,1)], axis=1)
         rcond = np.finfo(lhs.dtype).eps * max(*lhs.shape)

@@ -2,148 +2,49 @@
 # -*- coding: utf-8 -*-
 """
 @author: Yikun Zhang
-Last Editing: Jan 9, 2024
+Last Editing: November 28, 2026
 
-Description: Synthesize the outputs from our simulation studies
+Description: Synthesize the outputs from our simulation studies under the single
+confounder, linear confounding, and nonlinear effect models. Missing bootstrap
+outputs (e.g., from failed or timed-out array tasks) are skipped and reported.
+If the output of task 1, which also contains the estimates on the original data,
+is missing, the corresponding setting is skipped, and its existing file in
+Syn_Results is left unchanged. (The GAM outputs are not affected by the changes
+to the integral estimator, so they do not need to be rerun.)
 """
 
-import numpy as np
-import pandas as pd
+from Check_Missing_Jobs import ArrayString, CollectOutputs
 import pickle
 
 #=======================================================================================#
 
-# Single Confounder Model
-for n in [500, 1000, 2000, 5000]:
-    B = 1000
-    theta_est_boot_arr1 = []
-    m_est_boot_arr1 = []
-    Y_RA_boot_arr1 = []
-    Y_RA_deriv_boot_arr1 = []
-    for b in range(1, B+1):
-        if b == 1:
-            with open('./Results_New/Single_Conf_Bootstrap_'+str(b)+'_new_bw_n'+str(n)+'.dat', "rb") as file:
-                theta_est1, m_est1, Y_RA1, Y_RA_deriv1, theta_est_boot1, m_est_boot1, Y_RA1_boot, Y_RA_deriv1_boot = pickle.load(file)
+B = 1000
+for model in ["Single_Conf", "Linear_Conf", "Nonlinear_Eff"]:
+    for n in [500, 1000, 2000, 5000]:
+        # Integral estimator, localized derivative estimator, and regression adjustment estimators
+        out = CollectOutputs('./Results_New/'+model+'_Bootstrap_{}_new_bw_n'+str(n)+'.dat', B, n_first=4)
+        if out is None:
+            print("ERROR: "+model+", n="+str(n)+": the output of task 1 is missing; skipped.")
         else:
-            with open('./Results_New/Single_Conf_Bootstrap_'+str(b)+'_new_bw_n'+str(n)+'.dat', "rb") as file:
-                theta_est_boot1, m_est_boot1, Y_RA1_boot, Y_RA_deriv1_boot = pickle.load(file)
-        theta_est_boot_arr1.append(theta_est_boot1)
-        m_est_boot_arr1.append(m_est_boot1)
-        Y_RA_deriv_boot_arr1.append(Y_RA_deriv1_boot)
-        Y_RA_boot_arr1.append(Y_RA1_boot)
-    theta_est_boot_arr1 = np.array(theta_est_boot_arr1)
-    m_est_boot_arr1 = np.array(m_est_boot_arr1)
+            (theta_est, m_est, Y_RA, Y_RA_deriv), \
+            (theta_est_boot_arr, m_est_boot_arr, Y_RA_boot_arr, Y_RA_deriv_boot_arr), missing = out
+            if len(missing) > 0:
+                print(model+", n="+str(n)+": "+str(len(missing))+" missing tasks: "+ArrayString(missing))
+            with open('./Syn_Results/'+model+'_new_bw_n'+str(n)+'.dat', "wb") as file:
+                pickle.dump([theta_est, m_est, Y_RA, Y_RA_deriv,
+                             theta_est_boot_arr, m_est_boot_arr, Y_RA_deriv_boot_arr, Y_RA_boot_arr], file)
 
-    Y_RA_deriv_boot_arr1 = np.array(Y_RA_deriv_boot_arr1)
-    Y_RA_boot_arr1 = np.array(Y_RA_boot_arr1)
-    
-    with open('./Syn_Results/Single_Conf_new_bw_n'+str(n)+'.dat', "wb") as file:
-        pickle.dump([theta_est1, m_est1, Y_RA1, Y_RA_deriv1, 
-                     theta_est_boot_arr1, m_est_boot_arr1, Y_RA_deriv_boot_arr1, Y_RA_boot_arr1], file)
-    
-    m_gam_boot = []
-    m_gam_boot_tune = []
-    theta_gam_boot = []
-    theta_gam_boot_tune = []
-    for b in range(1, B+1):
-        if b == 1:
-            with open('./Results_New/Single_Conf_GAM_'+str(b)+'_n'+str(n)+'.dat', "rb") as file:
-                m_est, m_est_tune, theta_est, theta_est_tune, m_est_boot, m_est_boot_tune, theta_est_boot, theta_est_boot_tune = pickle.load(file)
+        # GAM (only for the single confounder and nonlinear effect models)
+        if model == "Linear_Conf":
+            continue
+        out = CollectOutputs('./Results_New/'+model+'_GAM_{}_n'+str(n)+'.dat', B, n_first=4)
+        if out is None:
+            print(model+", n="+str(n)+" (GAM): outputs not found; the existing file in Syn_Results is kept.")
         else:
-            with open('./Results_New/Single_Conf_GAM_'+str(b)+'_n'+str(n)+'.dat', "rb") as file:
-                m_est_boot, m_est_boot_tune, theta_est_boot, theta_est_boot_tune = pickle.load(file)
-        m_gam_boot.append(m_est_boot)
-        m_gam_boot_tune.append(m_est_boot_tune)
-        theta_gam_boot.append(theta_est_boot)
-        theta_gam_boot_tune.append(theta_est_boot_tune)
-    m_gam_boot = np.array(m_gam_boot)
-    m_gam_boot_tune = np.array(m_gam_boot_tune)
-    theta_gam_boot = np.array(theta_gam_boot)
-    theta_gam_boot_tune = np.array(theta_gam_boot_tune)
-    
-    with open('./Syn_Results/Single_Conf_GAM_n'+str(n)+'.dat', "wb") as file:
-        pickle.dump([m_est, m_est_tune, theta_est, theta_est_tune, 
-                     m_gam_boot, m_gam_boot_tune, theta_gam_boot, theta_gam_boot_tune], file)
-        
-        
-
-# Linear Confounding Model
-for n in [500, 1000, 2000, 5000]:
-    B = 1000
-    theta_est3_boot_arr = []
-    m_est3_boot_arr = []
-    Y_RA_boot_arr3 = []
-    Y_RA_deriv_boot_arr3 = []
-    for b in range(1, B+1):
-        if b == 1:
-            with open('./Results_New/Linear_Conf_Bootstrap_'+str(b)+'_new_bw_n'+str(n)+'.dat', "rb") as file:
-                theta_est3, m_est3, Y_RA3, Y_RA_deriv3, theta_est3_boot, m_est3_boot, Y_RA3_boot, Y_RA_deriv3_boot = pickle.load(file)
-        else:
-            with open('./Results_New/Linear_Conf_Bootstrap_'+str(b)+'_new_bw_n'+str(n)+'.dat', "rb") as file:
-                theta_est3_boot, m_est3_boot, Y_RA3_boot, Y_RA_deriv3_boot = pickle.load(file)
-        theta_est3_boot_arr.append(theta_est3_boot)
-        m_est3_boot_arr.append(m_est3_boot)
-        Y_RA_deriv_boot_arr3.append(Y_RA_deriv3_boot)
-        Y_RA_boot_arr3.append(Y_RA3_boot)
-    theta_est3_boot_arr = np.array(theta_est3_boot_arr)
-    m_est3_boot_arr = np.array(m_est3_boot_arr)
-    
-    Y_RA_deriv_boot_arr3 = np.array(Y_RA_deriv_boot_arr3)
-    Y_RA_boot_arr3 = np.array(Y_RA_boot_arr3)
-    
-    with open('./Syn_Results/Linear_Conf_new_bw_n'+str(n)+'.dat', "wb") as file:
-        pickle.dump([theta_est3, m_est3, Y_RA3, Y_RA_deriv3, 
-                     theta_est3_boot_arr, m_est3_boot_arr, Y_RA_deriv_boot_arr3, Y_RA_boot_arr3], file)
-        
-
-# Nonlinear Effect Model
-for n in [500, 1000, 2000, 5000]:
-    B = 1000
-    theta_est_boot_arr = []
-    m_est_boot_arr = []
-    Y_RA_boot_arr = []
-    Y_RA_deriv_boot_arr = []
-    for b in range(1, B+1):
-        if b == 1:
-            with open('./Results_New/Nonlinear_Eff_Bootstrap_'+str(b)+'_new_bw_n'+str(n)+'.dat', "rb") as file:
-                theta_est, m_est, Y_RA, Y_RA_deriv, theta_est_boot, m_est_boot, Y_RA_boot, Y_RA_deriv_boot = pickle.load(file)
-        else:
-            with open('./Results_New/Nonlinear_Eff_Bootstrap_'+str(b)+'_new_bw_n'+str(n)+'.dat', "rb") as file:
-                theta_est_boot, m_est_boot, Y_RA_boot, Y_RA_deriv_boot = pickle.load(file)
-        theta_est_boot_arr.append(theta_est_boot)
-        m_est_boot_arr.append(m_est_boot)
-        Y_RA_deriv_boot_arr.append(Y_RA_deriv_boot)
-        Y_RA_boot_arr.append(Y_RA_boot)
-    theta_est_boot_arr = np.array(theta_est_boot_arr)
-    m_est_boot_arr = np.array(m_est_boot_arr)
-    
-    Y_RA_deriv_boot_arr = np.array(Y_RA_deriv_boot_arr)
-    Y_RA_boot_arr = np.array(Y_RA_boot_arr)
-    
-    with open('./Syn_Results/Nonlinear_Eff_new_bw_n'+str(n)+'.dat', "wb") as file:
-        pickle.dump([theta_est, m_est, Y_RA, Y_RA_deriv, 
-                     theta_est_boot_arr, m_est_boot_arr, Y_RA_deriv_boot_arr, Y_RA_boot_arr], file)
-    
-    m_gam_boot = []
-    m_gam_boot_tune = []
-    theta_gam_boot = []
-    theta_gam_boot_tune = []
-    for b in range(1, B+1):
-        if b == 1:
-            with open('./Results_New/Nonlinear_Eff_GAM_'+str(b)+'_n'+str(n)+'.dat', "rb") as file:
-                m_est, m_est_tune, theta_est, theta_est_tune, m_est_boot, m_est_boot_tune, theta_est_boot, theta_est_boot_tune = pickle.load(file)
-        else:
-            with open('./Results_New/Nonlinear_Eff_GAM_'+str(b)+'_n'+str(n)+'.dat', "rb") as file:
-                m_est_boot, m_est_boot_tune, theta_est_boot, theta_est_boot_tune = pickle.load(file)
-        m_gam_boot.append(m_est_boot)
-        m_gam_boot_tune.append(m_est_boot_tune)
-        theta_gam_boot.append(theta_est_boot)
-        theta_gam_boot_tune.append(theta_est_boot_tune)
-    m_gam_boot = np.array(m_gam_boot)
-    m_gam_boot_tune = np.array(m_gam_boot_tune)
-    theta_gam_boot = np.array(theta_gam_boot)
-    theta_gam_boot_tune = np.array(theta_gam_boot_tune)
-    
-    with open('./Syn_Results/Nonlinear_Eff_GAM_n'+str(n)+'.dat', "wb") as file:
-        pickle.dump([m_est, m_est_tune, theta_est, theta_est_tune, 
-                     m_gam_boot, m_gam_boot_tune, theta_gam_boot, theta_gam_boot_tune], file)
+            (m_gam, m_gam_tune, theta_gam, theta_gam_tune), \
+            (m_gam_boot, m_gam_boot_tune, theta_gam_boot, theta_gam_boot_tune), missing = out
+            if len(missing) > 0:
+                print(model+", n="+str(n)+" (GAM): "+str(len(missing))+" missing tasks: "+ArrayString(missing))
+            with open('./Syn_Results/'+model+'_GAM_n'+str(n)+'.dat', "wb") as file:
+                pickle.dump([m_gam, m_gam_tune, theta_gam, theta_gam_tune,
+                             m_gam_boot, m_gam_boot_tune, theta_gam_boot, theta_gam_boot_tune], file)

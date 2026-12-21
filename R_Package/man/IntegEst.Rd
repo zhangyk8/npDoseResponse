@@ -12,8 +12,8 @@ IntegEst(
   kernT_bar = "gaussian",
   h = NULL,
   b = NULL,
-  C_h = 7,
-  C_b = 3,
+  C_h = 10,
+  C_b = 15,
   print_bw = TRUE,
   degree = 2,
   deriv_ord = 1,
@@ -94,7 +94,7 @@ dose-response curve.
     num_workers <- parallel::detectCores()
   }
   m_est2 = IntegEst(Y2, X2, t_eval = t_qry2, h_bar = NULL, kernT_bar = "gaussian",
-                    h = NULL, b = NULL, C_h = 7, C_b = 3, print_bw = FALSE,
+                    h = NULL, b = NULL, C_h = 10, C_b = 15, print_bw = FALSE,
                     degree = 2, deriv_ord = 1, kernT = "epanechnikov",
                     kernS = "epanechnikov", parallel = FALSE, cores = num_workers)
 
@@ -107,7 +107,7 @@ dose-response curve.
 }
 \references{
 Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-\emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+\emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 \url{https://arxiv.org/abs/2405.09003}.
 }
 \author{

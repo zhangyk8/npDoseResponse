@@ -9,8 +9,8 @@ RoTBWLocalPoly(
   X,
   kernT = "epanechnikov",
   kernS = "epanechnikov",
-  C_h = 7,
-  C_b = 3
+  C_h = 10,
+  C_b = 15
 )
 }
 \arguments{
@@ -25,6 +25,11 @@ kernS = "epanechnikov".)}
 
 \item{C_h, C_b}{The scaling factors for the rule-of-thumb bandwidth parameters.}
 }
+\details{
+The bandwidths for the confounding variables are computed on the
+standardized confounding variables and transformed back to their original units,
+so that they do not depend on the units of the confounding variables.
+}
 \value{
 A list that contains two elements.
 \item{h}{The rule-of-thumb bandwidth parameter for the treatment/exposure variable.}
@@ -36,7 +41,7 @@ local polynomial regression.
 }
 \references{
 Zhang, Y., Chen, Y.-C., and Giessing, A. (2024)
-\emph{Nonparametric Inference on Dose-Response Curves Without the Positivity Condition.}
+\emph{Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects.}
 \url{https://arxiv.org/abs/2405.09003}.
 
 Yang, L. and Tschernig, R. (1999). \emph{Multivariate Bandwidth Selection for

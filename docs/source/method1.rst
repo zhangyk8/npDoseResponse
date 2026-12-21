@@ -91,11 +91,11 @@ Fast Computing Algorithm
 
 Let :math:`T_{(1)}\leq \cdots\leq T_{(n)}` be the order statistics of :math:`T_1,..., T_n` and let :math:`\Delta_j = T_{(j+1)} - T_{(j)}` for :math:`j=1,..., n-1` be the consecutive difference. 
 
-* We can approximate :math:`\hat{m}_{\theta}(T_{(j)})` for :math:`j=1,...,n` as:
+* Approximating the integral on each interval :math:`\left[T_{(i)}, T_{(i+1)}\right]` by the trapezoidal rule with :math:`\bar{\theta}_i = \frac{1}{2}\left[\hat{\theta}_C(T_{(i)}) + \hat{\theta}_C(T_{(i+1)})\right]`, we can approximate :math:`\hat{m}_{\theta}(T_{(j)})` for :math:`j=1,...,n` as:
 
 .. math::
 
-    \hat{m}_{\theta}(T_{(j)}) \approx \frac{1}{n}\sum_{i=1}^n Y_i + \frac{1}{n}\sum_{i=1}^{n-1} \Delta_i \left[ i \cdot \hat{\theta}_C(T_{(i)}) \mathbb{1}_{ \{ i < j \} } - (n-i)\cdot \hat{\theta}_C(T_{(i+1)}) \mathbb{1}_{\{ i\geq j \} } \right].
+    \hat{m}_{\theta}(T_{(j)}) \approx \frac{1}{n}\sum_{i=1}^n Y_i + \frac{1}{n}\sum_{i=1}^{n-1} \Delta_i \, \bar{\theta}_i \left[ i \cdot \mathbb{1}_{ \{ i < j \} } - (n-i)\cdot \mathbb{1}_{\{ i\geq j \} } \right].
 
 * To evaluate :math:`\hat{m}_{\theta}(t)` for any arbitrary :math:`t`, we conduct a linear interpolation between :math:`\hat{m}_{\theta}(T_{(j)})` and :math:`\hat{m}_{\theta}(T_{(j+1)})` on the interval :math:`t\in\left[T_{(j)}, T_{(j+1)}\right]`.
 
@@ -106,7 +106,7 @@ We consider conducting inference on the dose-response curve :math:`m(t)` and its
 
 1. Compute the integral estimator :math:`\hat{m}_{\theta}(t)` and localized derivative estimator :math:`\hat{\theta}_C(t)` on the original data :math:`\{(Y_i,T_i,\mathbf{S}_i)\}_{i=1}^n`.
 
-2. Generate :math:`B` bootstrap samples :math:`\left\{\left(Y_i^{*(b)},T_i^{*(b)},\mathbf{S}_i^{*(b)}\right)\right\}_{i=1}^n, b=1,...,B` by sampling with replacement from the original data and compute the integral estimator :math:`\hat{m}_{\theta}^{*(b)}(t)` and localized derivative estimator :math:`\hat{\theta}_C^{*(b)}(t)` on each bootstrapped sample for :math:`b=1,...,B`.
+2. Generate :math:`B` bootstrap samples :math:`\left\{\left(Y_i^{*(b)},T_i^{*(b)},\mathbf{S}_i^{*(b)}\right)\right\}_{i=1}^n, b=1,...,B` by sampling with replacement from the original data and compute the integral estimator :math:`\hat{m}_{\theta}^{*(b)}(t)` and localized derivative estimator :math:`\hat{\theta}_C^{*(b)}(t)` on each bootstrapped sample for :math:`b=1,...,B`, using the same bandwidth parameters as in Step 1 (selected on the original data).
 
 3. Let :math:`\alpha \in (0,1)` be a pre-specified significance level.
 
@@ -132,4 +132,4 @@ for every :math:`t\in \mathcal{T}`, where :math:`\mathcal{T}` is the support of 
 References
 ----------
 
-.. [1] Yikun Zhang, Yen-Chi Chen, Alexander Giessing (2024+). Nonparametric Inference on Dose-Response Curves Without the Positivity Condition. *arXiv:2405.09003*
+.. [1] Yikun Zhang, Yen-Chi Chen, Alexander Giessing (2024+). Nonparametric Inference on Dose-Response Curves Under Positivity Violations via Integrated Derivative Effects. *arXiv:2405.09003*

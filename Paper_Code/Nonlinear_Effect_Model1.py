@@ -2,15 +2,23 @@
 # -*- coding: utf-8 -*-
 """
 @author: Yikun Zhang
-Last Editing: January 6, 2025
+Last Editing: December 8, 2026
 
 Bootstrap inference on the dose-response curve by the simple integral estimator
 and traditional regression adjustment estimator under the nonlinear effect model.
+
+Bandwidths: (h, b) are given by the rule of thumb NPDoseResponse.RoTBWLocalPoly
+(C_h=10, C_b=15; Section 5.1 of the paper) and h_bar by the normal reference rule,
+all computed on the original data and kept fixed for the bootstrap samples, as in
+Theorem 7 of the paper.
 """
 
 import numpy as np
 import pickle
-from NPDoseResponse import DerivEffect, IntegEst, RoTBWLocalPoly, RegAdjust
+# Rule-of-thumb bandwidths (computed on the original data and fixed in the bootstrap)
+from NPDoseResponse import RoTBWLocalPoly
+# Vectorized versions of DerivEffect, IntegEst, and RegAdjust with identical outputs
+from NPDoseResponse_Fast import DerivEffectFast, IntegEstFast, RegAdjustFast
 import sys
 
 job_id = int(sys.argv[1])
@@ -32,19 +40,22 @@ for n in [500, 1000, 2000, 5000]:
     # Estimate the dose-response curve and its derivative 
     t_qry = np.linspace(min(T)+0.01, max(T)-0.01, 200)
 
-    if job_id == 1:
-        h_cur, b_cur = RoTBWLocalPoly(Y, X, kernT="epanechnikov", kernS="epanechnikov")
+    # Rule-of-thumb bandwidths and the normal reference rule on the original data,
+    # kept fixed in the bootstrap (Theorem 7)
+    h_cur, b_cur = RoTBWLocalPoly(Y, X, C_h=10, C_b=15)
+    h_bar = (4/3)**(1/5)*(n**(-1/5))*np.std(X[:,0])
 
-        theta_est = DerivEffect(Y, X, t_eval=t_qry, h_bar=None, kernT_bar="gaussian", 
+    if job_id == 1:
+        theta_est = DerivEffectFast(Y, X, t_eval=t_qry, h_bar=h_bar, kernT_bar="gaussian", 
                     h=h_cur, b=b_cur, degree=2, deriv_ord=1, kernT="epanechnikov", kernS="epanechnikov")
 
-        m_est = IntegEst(Y, X, t_eval=t_qry, h_bar=None, kernT_bar="gaussian", 
+        m_est = IntegEstFast(Y, X, t_eval=t_qry, h_bar=h_bar, kernT_bar="gaussian", 
                         h=h_cur, b=b_cur, degree=2, deriv_ord=1, kernT="epanechnikov", kernS="epanechnikov")
 
-        Y_RA = RegAdjust(Y, X, t_eval=t_qry, degree=2, deriv_ord=0, h=h_cur, b=h_cur, 
+        Y_RA = RegAdjustFast(Y, X, t_eval=t_qry, degree=2, deriv_ord=0, h=h_cur, b=b_cur, 
                          kernT="epanechnikov", kernS="epanechnikov")
 
-        Y_RA_deriv = RegAdjust(Y, X, t_eval=t_qry, degree=2, deriv_ord=1, h=h_cur, b=b_cur,
+        Y_RA_deriv = RegAdjustFast(Y, X, t_eval=t_qry, degree=2, deriv_ord=1, h=h_cur, b=b_cur,
                          kernT="epanechnikov", kernS="epanechnikov")
 
     # var_est = AsymVarSurrogate(Y, X, t_eval=t_qry, h=None, kernT='epanechnikov', 
@@ -56,20 +67,18 @@ for n in [500, 1000, 2000, 5000]:
     X_boot = X[ind,:]
     Y_boot = Y[ind]
 
-    h_boot, b_boot = RoTBWLocalPoly(Y_boot, X_boot, kernT="epanechnikov", kernS="epanechnikov")
-
     # Estimate the dose-response curve and its derivative on the bootstrapping data
-    theta_est_boot = DerivEffect(Y_boot, X_boot, t_eval=t_qry, h_bar=None, kernT_bar="gaussian", 
-                                 h=h_boot, b=b_boot, degree=2, deriv_ord=1, kernT="epanechnikov", 
+    theta_est_boot = DerivEffectFast(Y_boot, X_boot, t_eval=t_qry, h_bar=h_bar, kernT_bar="gaussian", 
+                                 h=h_cur, b=b_cur, degree=2, deriv_ord=1, kernT="epanechnikov", 
                                  kernS="epanechnikov")
 
-    m_est_boot = IntegEst(Y_boot, X_boot, t_eval=t_qry, h_bar=None, kernT_bar="gaussian", 
-                            h=h_boot, b=b_boot, degree=2, deriv_ord=1, kernT="epanechnikov", kernS="epanechnikov")
+    m_est_boot = IntegEstFast(Y_boot, X_boot, t_eval=t_qry, h_bar=h_bar, kernT_bar="gaussian", 
+                            h=h_cur, b=b_cur, degree=2, deriv_ord=1, kernT="epanechnikov", kernS="epanechnikov")
 
-    Y_RA_boot = RegAdjust(Y_boot, X_boot, t_eval=t_qry, degree=2, deriv_ord=0, h=h_boot, b=b_boot, 
+    Y_RA_boot = RegAdjustFast(Y_boot, X_boot, t_eval=t_qry, degree=2, deriv_ord=0, h=h_cur, b=b_cur, 
                      kernT="epanechnikov", kernS="epanechnikov")
 
-    Y_RA_deriv_boot = RegAdjust(Y_boot, X_boot, t_eval=t_qry, degree=2, deriv_ord=1, h=h_boot, b=b_boot,
+    Y_RA_deriv_boot = RegAdjustFast(Y_boot, X_boot, t_eval=t_qry, degree=2, deriv_ord=1, h=h_cur, b=b_cur,
                      kernT="epanechnikov", kernS="epanechnikov")
 
     if job_id == 1:
